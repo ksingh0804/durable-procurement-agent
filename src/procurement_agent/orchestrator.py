@@ -6,6 +6,7 @@ import time
 from typing import Any
 from uuid import uuid4
 
+from procurement_agent.adapters.notifications import build_notification_event
 from procurement_agent.exceptions import (
     ApprovalRequiredError,
     SimulatedCrashError,
@@ -120,7 +121,9 @@ class ProcurementOrchestrator:
         )
         return self._advance(state, emit_checkpoint_skips=False)
 
-    def reject(self, run_id: str, reason: str) -> WorkflowState:
+    def reject(
+        self, run_id: str, reason: str, *, approver: str | None = None
+    ) -> WorkflowState:
         state = self.svc.workflow.get_run(run_id)
         if state.status == RunStatus.NO_RESTOCK:
             raise WorkflowStateError(
@@ -133,6 +136,8 @@ class ProcurementOrchestrator:
             )
         state.status = RunStatus.REJECTED
         state.rejection_reason = reason
+        if approver:
+            state.approver = approver
         state = self.svc.workflow.save_run(state)
         self.svc.tracer.record_span(
             TraceSpan(
@@ -141,9 +146,18 @@ class ProcurementOrchestrator:
                 status=SpanStatus.REJECTED,
                 message=reason,
                 tokens_used=0,
-                tool_calls=[{"tool": "human.reject", "args": {"reason": reason}}],
+                tool_calls=[
+                    {
+                        "tool": "human.reject",
+                        "args": {
+                            "reason": reason,
+                            **({"approver": approver} if approver else {}),
+                        },
+                    }
+                ],
             )
         )
+        self._emit_notification(state, RunStatus.REJECTED)
         return state
 
     def get_state(self, run_id: str) -> WorkflowState:
@@ -230,6 +244,7 @@ class ProcurementOrchestrator:
 
         state.status = RunStatus.COMPLETED
         state = self.svc.workflow.save_run(state)
+        self._emit_notification(state, RunStatus.COMPLETED)
         return state
 
     def _finalize_no_restock(self, state: WorkflowState) -> WorkflowState:
@@ -273,7 +288,21 @@ class ProcurementOrchestrator:
                 tokens_used=0,
             )
         )
+        self._emit_notification(state, RunStatus.WAITING_APPROVAL)
         return state
+
+    def _emit_notification(self, state: WorkflowState, status: RunStatus) -> None:
+        """Best-effort alert delivery — never abort the durable workflow."""
+        try:
+            backend = getattr(self.svc.settings, "notification_backend", "local")
+            event = build_notification_event(
+                state,
+                status=status,
+                delivery_backend=(backend or "local").strip().lower() or "local",
+            )
+            self.svc.notifications.notify(event)
+        except Exception:  # noqa: BLE001 — alerts must not break HITL / execution
+            pass
 
     def _execute_step(self, state: WorkflowState, step: WorkflowStep) -> WorkflowState:
         started = time.perf_counter()

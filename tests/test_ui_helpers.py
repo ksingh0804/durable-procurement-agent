@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from procurement_agent.adapters.notifications import NotificationEvent
 from procurement_agent.models import RunStatus, WorkflowStep
 from procurement_agent.orchestrator import ProcurementOrchestrator
 from procurement_agent.ui.helpers import (
@@ -13,6 +14,7 @@ from procurement_agent.ui.helpers import (
     format_recovery_proof,
     format_span_rows,
     format_supplier_evidence,
+    list_notification_events,
     list_run_choices,
     list_sku_choices,
     reject_run,
@@ -202,6 +204,50 @@ def test_credential_audit_zero_secret_leakage_false_when_leaked(
             f'"timestamp":"2026-01-01T00:00:00Z","metadata":{{}}}}\n'
         ),
         encoding="utf-8",
+    )
+    state = orch.get_state(run_id)
+    audit = build_credential_audit(orch, state)
+    assert audit["zero_secret_leakage"] is False
+    assert any(leaked == hit or leaked in hit for hit in audit["leak_hits"])
+
+
+def test_list_notification_events_after_waiting(
+    orch: ProcurementOrchestrator,
+) -> None:
+    started = trigger_restock_run(orch, "SKU-WIDGET-100", crash_after="None")
+    rows = list_notification_events(orch, started["run_id"])
+    assert rows
+    assert any(r["status"] == RunStatus.WAITING_APPROVAL.value for r in rows)
+    assert all("delivery_status" in r for r in rows)
+
+
+def test_credential_audit_scans_notification_payloads_clean(
+    orch: ProcurementOrchestrator,
+) -> None:
+    started = trigger_restock_run(orch, "SKU-WIDGET-100", crash_after="None")
+    approve_run(orch, started["run_id"], "Ops Manager")
+    state = orch.get_state(started["run_id"])
+    audit = build_credential_audit(orch, state)
+    assert audit["notification_event_count"] >= 2  # WAITING_APPROVAL + COMPLETED
+    assert audit["zero_secret_leakage"] is True
+
+
+def test_credential_audit_scans_notification_payloads_leaked(
+    orch: ProcurementOrchestrator,
+) -> None:
+    started = trigger_restock_run(orch, "SKU-WIDGET-100", crash_after="None")
+    run_id = started["run_id"]
+    leaked = "tok_leaked_in_notification_event"
+    orch.svc.notifications.notify(
+        NotificationEvent(
+            run_id=run_id,
+            sku_id="SKU-WIDGET-100",
+            status="WAITING_APPROVAL",
+            title="leak test",
+            message=f"accidentally included {leaked}",
+            delivery_backend="local",
+            delivery_status="delivered",
+        )
     )
     state = orch.get_state(run_id)
     audit = build_credential_audit(orch, state)

@@ -4,8 +4,8 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "procurement-agent"
-version = "0.2.0"
-description = "Durable multi-agent procurement & restock workflow (CrewAI, Neo4j/Relate, Diagrid, Nasiko, 1Password)"
+version = "0.3.0"
+description = "Durable multi-agent procurement & restock workflow (CrewAI, Neo4j/Relate, Diagrid, Nasiko, 1Password, notifications)"
 readme = "README.md"
 requires-python = ">=3.11"
 license = { text = "MIT" }

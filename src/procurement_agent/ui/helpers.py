@@ -124,6 +124,39 @@ def list_run_choices(orch: ProcurementOrchestrator) -> list[dict[str, Any]]:
     ]
 
 
+def list_notification_events(
+    orch: ProcurementOrchestrator, run_id: str | None = None
+) -> list[dict[str, Any]]:
+    """Recent notification / alert delivery events for a run (or all runs)."""
+    notifications = getattr(orch.svc, "notifications", None)
+    if notifications is None or not hasattr(notifications, "list_notifications"):
+        return []
+    events = notifications.list_notifications(run_id)
+    rows: list[dict[str, Any]] = []
+    for event in events:
+        payload = event.model_dump(mode="json")
+        rows.append(
+            {
+                "event_id": payload.get("event_id"),
+                "run_id": payload.get("run_id"),
+                "sku_id": payload.get("sku_id"),
+                "status": payload.get("status"),
+                "title": payload.get("title"),
+                "message": payload.get("message"),
+                "delivery_backend": payload.get("delivery_backend"),
+                "delivery_status": payload.get("delivery_status"),
+                "delivery_detail": payload.get("delivery_detail"),
+                "created_at": payload.get("created_at"),
+                "po_id": payload.get("po_id"),
+                "supplier_id": payload.get("supplier_id"),
+                "total_cost": payload.get("total_cost"),
+            }
+        )
+    # Newest first for the dashboard.
+    rows.reverse()
+    return rows
+
+
 def trigger_restock_run(
     orch: ProcurementOrchestrator,
     sku_id: str,
@@ -441,6 +474,13 @@ def build_credential_audit(
 
     run_payload = state.model_dump(mode="json")
     span_payload = [s.model_dump(mode="json") for s in spans]
+    notification_payload: list[dict[str, Any]] = []
+    notifications = getattr(orch.svc, "notifications", None)
+    if notifications is not None and hasattr(notifications, "list_notifications"):
+        notification_payload = [
+            event.model_dump(mode="json")
+            for event in notifications.list_notifications(state.run_id)
+        ]
     audit_without_flag = {
         "enforced_scope": "execute_po",
         "scope_rule": (
@@ -453,15 +493,18 @@ def build_credential_audit(
         "executed": executed,
         "redacted_confirmation": redacted_confirmation,
         "secret_tool_calls": secret_tool_calls,
+        "notification_event_count": len(notification_payload),
         "notes": [
             "Checkpoints and Nasiko spans redact token/secret fields as ***REDACTED***.",
             "Rejecting a PO never invokes 1Password.",
             "Live adapters enforce the same scope boundary before `op` / Connect calls.",
+            "Persisted notification event payloads are scanned for accidental secret leakage.",
         ],
     }
     leak_hits = (
         find_secret_like_values(run_payload)
         + find_secret_like_values(span_payload)
+        + find_secret_like_values(notification_payload)
         + find_secret_like_values(audit_without_flag)
     )
     # Deduplicate while preserving order.

@@ -19,7 +19,7 @@ from procurement_agent.orchestrator import ProcurementOrchestrator
 
 app = typer.Typer(
     name="procurement-agent",
-    help="Durable Procurement & Restock Agent (local-first Phase 1 MVP)",
+    help="Durable Procurement & Restock Agent (Phases 1–3: durable HITL + notifications)",
     add_completion=False,
     no_args_is_help=True,
 )
@@ -155,11 +155,14 @@ def approve_cmd(
 def reject_cmd(
     run_id: str = typer.Argument(...),
     reason: str = typer.Option(..., "--reason", help="Rejection reason"),
+    approver: str | None = typer.Option(
+        None, "--approver", help="Optional name of the rejecting approver"
+    ),
 ) -> None:
     """Reject a draft PO (no secret retrieval, no vendor call)."""
     orch = _orch()
     try:
-        state = orch.reject(run_id, reason=reason)
+        state = orch.reject(run_id, reason=reason, approver=approver)
     except ProcurementError as exc:
         console.print(f"[red]Error:[/] {exc}")
         raise typer.Exit(code=1) from exc
@@ -258,6 +261,37 @@ def demo_crash_recovery_cmd(
         raise typer.Exit(code=1)
 
     console.print("[green]Recovery proof PASSED — zero re-execution of completed steps.[/]")
+
+
+@app.command("serve-approvals")
+def serve_approvals_cmd(
+    host: str = typer.Option("127.0.0.1", "--host", help="Bind address"),
+    port: int = typer.Option(8080, "--port", help="Bind port (0 = ephemeral)"),
+    allow_insecure_dev: bool = typer.Option(
+        False,
+        "--allow-insecure-dev",
+        help="Allow startup without APPROVAL_API_TOKEN (local demos only)",
+    ),
+) -> None:
+    """Serve authenticated HTTP approval callbacks for Grok Bot / webhooks."""
+    from procurement_agent.approval_server import (
+        ApprovalServerConfigError,
+        serve_approvals,
+    )
+    from procurement_agent.config import get_settings
+
+    settings = get_settings()
+    try:
+        serve_approvals(
+            host=host,
+            port=port,
+            orchestrator=_orch(),
+            api_token=settings.approval_api_token,
+            allow_insecure_dev=allow_insecure_dev,
+        )
+    except ApprovalServerConfigError as exc:
+        console.print(f"[red]Error:[/] {exc}")
+        raise typer.Exit(code=1) from exc
 
 
 @app.callback()
