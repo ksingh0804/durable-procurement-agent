@@ -12,7 +12,7 @@ import pytest
 from procurement_agent.adapters.diagrid import LiveDiagridAdapter
 from procurement_agent.adapters.nasiko import LiveNasikoAdapter
 from procurement_agent.adapters.onepassword import LiveOnePasswordAdapter
-from procurement_agent.config import Settings, is_live_backend
+from procurement_agent.config import Settings, is_live_backend, resolve_backend_mode
 from procurement_agent.exceptions import AdapterConfigurationError, CredentialScopeError
 from procurement_agent.factory import build_services
 from procurement_agent.models import (
@@ -324,6 +324,141 @@ def test_live_onepassword_cli_missing_binary_fails_closed() -> None:
     with patch("procurement_agent.adapters.onepassword.shutil.which", return_value=None):
         with pytest.raises(AdapterConfigurationError, match="`op` binary"):
             LiveOnePasswordAdapter(service_account_token="opsat", op_binary=None)
+
+
+def test_live_onepassword_cli_error_omits_secret_stdout() -> None:
+    """BUG-1: failed `op read` must not echo stdout/stderr that may hold secrets."""
+    adapter = LiveOnePasswordAdapter(
+        service_account_token="opsat",
+        op_binary="/usr/bin/op",
+    )
+    secret = "tok_acme_leaked_from_stdout_XYZ"
+    completed = MagicMock()
+    completed.returncode = 1
+    completed.stdout = secret
+    completed.stderr = ""
+    run_path = "procurement_agent.adapters.onepassword.subprocess.run"
+    with patch(run_path, return_value=completed):
+        with pytest.raises(AdapterConfigurationError) as exc_info:
+            adapter.get_vendor_token(
+                "SUP-ACME-PARTS",
+                scope="execute_po",
+                approved_po=_approved_po(),
+            )
+    message = str(exc_info.value)
+    assert secret not in message
+    assert "tok_acme" not in message
+    assert "exit 1" in message
+
+
+def test_live_onepassword_cli_error_omits_secret_stderr() -> None:
+    adapter = LiveOnePasswordAdapter(
+        service_account_token="opsat",
+        op_binary="/usr/bin/op",
+    )
+    secret = "ops_service_account_token_LEAK"
+    completed = MagicMock()
+    completed.returncode = 2
+    completed.stdout = ""
+    completed.stderr = f"error: {secret}"
+    run_path = "procurement_agent.adapters.onepassword.subprocess.run"
+    with patch(run_path, return_value=completed):
+        with pytest.raises(AdapterConfigurationError) as exc_info:
+            adapter.get_vendor_token(
+                "SUP-ACME-PARTS",
+                scope="execute_po",
+                approved_po=_approved_po(),
+            )
+    message = str(exc_info.value)
+    assert secret not in message
+    assert "ops_service" not in message
+    assert "exit 2" in message
+
+
+def test_live_onepassword_connect_http_error_omits_body_secret() -> None:
+    """BUG-1: Connect HTTPError bodies must never appear in exception text."""
+    import io
+    from urllib.error import HTTPError
+
+    adapter = LiveOnePasswordAdapter(
+        connect_host="https://connect.example",
+        connect_token="ctok",
+    )
+    secret = "tok_connect_body_secret_ABC"
+    body = io.BytesIO(
+        json.dumps({"error": "denied", "token": secret}).encode("utf-8")
+    )
+
+    def fake_urlopen(req: Any, timeout: float = 0) -> Any:
+        raise HTTPError(
+            req.full_url,
+            500,
+            "Internal Server Error",
+            hdrs=None,  # type: ignore[arg-type]
+            fp=body,
+        )
+
+    with patch(
+        "procurement_agent.adapters.onepassword.urllib.request.urlopen",
+        side_effect=fake_urlopen,
+    ):
+        with pytest.raises(AdapterConfigurationError) as exc_info:
+            adapter.get_vendor_token(
+                "SUP-ACME-PARTS",
+                scope="execute_po",
+                approved_po=_approved_po(),
+            )
+    message = str(exc_info.value)
+    assert secret not in message
+    assert "tok_connect" not in message
+    assert "HTTP 500" in message
+
+
+@pytest.mark.parametrize(
+    "env_key,bad_value",
+    [
+        ("DIAGRID_BACKEND", "sqlite-oops"),
+        ("NASIKO_BACKEND", "prometheus"),
+        ("ONEPASSWORD_BACKEND", "vault"),
+        ("GRAPH_BACKEND", "postgres"),
+        ("LLM_MODE", "ollama"),
+    ],
+)
+def test_factory_unknown_backend_fails_closed(
+    tmp_path: Path, env_key: str, bad_value: str
+) -> None:
+    """BUG-2: unrecognized *_BACKEND values must not silently select Local*."""
+    settings = _local_settings(tmp_path, **{env_key: bad_value})
+    with pytest.raises(AdapterConfigurationError, match="Unrecognized"):
+        build_services(settings)
+
+
+def test_resolve_backend_mode_rejects_unknown() -> None:
+    with pytest.raises(AdapterConfigurationError, match="DIAGRID_BACKEND"):
+        resolve_backend_mode(
+            "catalyst-cloud",
+            name="DIAGRID_BACKEND",
+            local_values=frozenset({"local"}),
+            live_values=frozenset({"diagrid", "live"}),
+        )
+    assert (
+        resolve_backend_mode(
+            "local",
+            name="DIAGRID_BACKEND",
+            local_values=frozenset({"local"}),
+            live_values=frozenset({"diagrid", "live"}),
+        )
+        == "local"
+    )
+    assert (
+        resolve_backend_mode(
+            "diagrid",
+            name="DIAGRID_BACKEND",
+            local_values=frozenset({"local"}),
+            live_values=frozenset({"diagrid", "live"}),
+        )
+        == "live"
+    )
 
 
 def test_live_diagrid_set_status(tmp_path: Path) -> None:

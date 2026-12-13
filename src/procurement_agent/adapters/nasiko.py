@@ -222,14 +222,17 @@ class LiveNasikoAdapter:
             with urllib.request.urlopen(req, timeout=self.timeout_s) as resp:
                 resp.read()
         except urllib.error.HTTPError as exc:
-            detail = exc.read().decode("utf-8", errors="replace")
+            try:
+                exc.read()
+            except Exception:  # noqa: BLE001
+                pass
             raise AdapterConfigurationError(
-                f"Nasiko trace export failed: HTTP {exc.code} "
-                f"{detail.strip() or exc.reason}"
+                f"Nasiko trace export failed: HTTP {exc.code}. "
+                "Response body omitted to avoid secret leakage."
             ) from exc
         except urllib.error.URLError as exc:
             raise AdapterConfigurationError(
-                f"Nasiko endpoint unreachable at {self.endpoint}: {exc.reason}. "
+                f"Nasiko endpoint unreachable at {self.endpoint}. "
                 "Check NASIKO_API_URL and network access."
             ) from exc
 

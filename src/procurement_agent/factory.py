@@ -12,7 +12,21 @@ from procurement_agent.adapters.onepassword import (
     LocalOnePasswordAdapter,
 )
 from procurement_agent.adapters.vendor import VendorClient
-from procurement_agent.config import Settings, get_settings, is_live_backend
+from procurement_agent.config import (
+    DIAGRID_BACKENDS_LIVE,
+    DIAGRID_BACKENDS_LOCAL,
+    GRAPH_BACKENDS_LIVE,
+    GRAPH_BACKENDS_LOCAL,
+    LLM_BACKENDS_LIVE,
+    LLM_BACKENDS_LOCAL,
+    NASIKO_BACKENDS_LIVE,
+    NASIKO_BACKENDS_LOCAL,
+    ONEPASSWORD_BACKENDS_LIVE,
+    ONEPASSWORD_BACKENDS_LOCAL,
+    Settings,
+    get_settings,
+    resolve_backend_mode,
+)
 from procurement_agent.crew.crewai_runner import CrewAIRunner
 from procurement_agent.crew.local_llm import LocalCrewRunner
 from procurement_agent.graph.local import LocalGraphAdapter
@@ -44,8 +58,14 @@ def build_services(
         cfg.trace_dir = Path(trace_dir)
     cfg.ensure_dirs()
 
+    graph_mode = resolve_backend_mode(
+        cfg.graph_backend,
+        name="GRAPH_BACKEND",
+        local_values=GRAPH_BACKENDS_LOCAL,
+        live_values=GRAPH_BACKENDS_LIVE,
+    )
     graph: GraphStore
-    if cfg.graph_backend.lower() == "neo4j":
+    if graph_mode == "live":
         graph = Neo4jGraphAdapter(
             uri=cfg.neo4j_uri,
             user=cfg.neo4j_user,
@@ -57,7 +77,13 @@ def build_services(
     else:
         graph = LocalGraphAdapter(seed_path=cfg.seed_graph)
 
-    if is_live_backend(cfg.diagrid_backend, aliases={"diagrid"}):
+    diagrid_mode = resolve_backend_mode(
+        cfg.diagrid_backend,
+        name="DIAGRID_BACKEND",
+        local_values=DIAGRID_BACKENDS_LOCAL,
+        live_values=DIAGRID_BACKENDS_LIVE,
+    )
+    if diagrid_mode == "live":
         workflow: LocalDiagridAdapter | LiveDiagridAdapter = LiveDiagridAdapter(
             api_url=cfg.resolved_diagrid_api_url(),
             api_token=cfg.resolved_diagrid_token(),
@@ -68,7 +94,13 @@ def build_services(
     else:
         workflow = LocalDiagridAdapter(state_dir=cfg.state_dir)
 
-    if is_live_backend(cfg.nasiko_backend, aliases={"nasiko"}):
+    nasiko_mode = resolve_backend_mode(
+        cfg.nasiko_backend,
+        name="NASIKO_BACKEND",
+        local_values=NASIKO_BACKENDS_LOCAL,
+        live_values=NASIKO_BACKENDS_LIVE,
+    )
+    if nasiko_mode == "live":
         tracer: LocalNasikoAdapter | LiveNasikoAdapter = LiveNasikoAdapter(
             api_key=cfg.nasiko_api_key,
             api_url=cfg.resolved_nasiko_url(),
@@ -78,9 +110,13 @@ def build_services(
     else:
         tracer = LocalNasikoAdapter(trace_dir=cfg.trace_dir)
 
-    if is_live_backend(
-        cfg.onepassword_backend, aliases={"1password", "onepassword"}
-    ):
+    op_mode = resolve_backend_mode(
+        cfg.onepassword_backend,
+        name="ONEPASSWORD_BACKEND",
+        local_values=ONEPASSWORD_BACKENDS_LOCAL,
+        live_values=ONEPASSWORD_BACKENDS_LIVE,
+    )
+    if op_mode == "live":
         secrets: LocalOnePasswordAdapter | LiveOnePasswordAdapter = LiveOnePasswordAdapter(
             service_account_token=cfg.op_service_account_token,
             vault_id=cfg.op_vault_id,
@@ -107,7 +143,13 @@ def build_services(
             if token:
                 vendor.register_token(supplier_id, token)
 
-    if cfg.llm_mode.lower() == "crewai":
+    llm_mode = resolve_backend_mode(
+        cfg.llm_mode,
+        name="LLM_MODE",
+        local_values=LLM_BACKENDS_LOCAL,
+        live_values=LLM_BACKENDS_LIVE,
+    )
+    if llm_mode == "live":
         crew: LocalCrewRunner | CrewAIRunner = CrewAIRunner(
             model=cfg.crewai_model,
             api_key=cfg.openai_api_key or cfg.anthropic_api_key,

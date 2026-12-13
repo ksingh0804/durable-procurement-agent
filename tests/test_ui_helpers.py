@@ -8,6 +8,7 @@ from procurement_agent.ui.helpers import (
     CRASH_AFTER_OPTIONS,
     approve_run,
     build_credential_audit,
+    find_secret_like_values,
     format_no_restock,
     format_recovery_proof,
     format_span_rows,
@@ -16,6 +17,7 @@ from procurement_agent.ui.helpers import (
     list_sku_choices,
     reject_run,
     resume_run,
+    scan_for_secret_leakage,
     trigger_restock_run,
 )
 
@@ -144,3 +146,64 @@ def test_credential_audit_before_execute(orch: ProcurementOrchestrator) -> None:
     assert audit["enforced_scope"] == "execute_po"
     assert audit["executed"] is False
     assert audit["op_reference"] is not None
+
+
+def test_find_secret_like_values_detects_patterns() -> None:
+    hits = find_secret_like_values(
+        {
+            "a": "Bearer sk-live-abcdef123456",
+            "b": "tok_acme_live_demo",
+            "c": "ops_abc123XYZ",
+            "d": "vendor-secret-value",
+            "safe": "op://procurement/vendors/SUP-ACME-PARTS/api_token",
+            "redacted": "***REDACTED***",
+        }
+    )
+    assert any("Bearer" in h for h in hits)
+    assert any(h.startswith("tok_") for h in hits)
+    assert any(h.startswith("ops_") for h in hits)
+    assert any("vendor-secret" in h for h in hits)
+    # op:// references must not be treated as leaked secrets.
+    assert not any(h.startswith("op://") for h in hits)
+    assert scan_for_secret_leakage({"ok": True, "token": "***REDACTED***"}) is True
+    assert scan_for_secret_leakage({"token": "tok_leaked"}) is False
+
+
+def test_credential_audit_zero_secret_leakage_true_on_clean_run(
+    orch: ProcurementOrchestrator,
+) -> None:
+    """BUG-3: clean executed run must report zero_secret_leakage=True via real scan."""
+    started = trigger_restock_run(orch, "SKU-WIDGET-100", crash_after="None")
+    approve_run(orch, started["run_id"], "Ops Manager")
+    state = orch.get_state(started["run_id"])
+    audit = build_credential_audit(orch, state)
+    assert audit["zero_secret_leakage"] is True
+    assert audit["leak_hits"] == []
+
+
+def test_credential_audit_zero_secret_leakage_false_when_leaked(
+    orch: ProcurementOrchestrator,
+) -> None:
+    """BUG-3: injecting a secret-like value into traces must flip the flag to False."""
+    from pathlib import Path
+
+    started = trigger_restock_run(orch, "SKU-WIDGET-100", crash_after="None")
+    run_id = started["run_id"]
+    leaked = "tok_should_never_appear_in_audit"
+    # Bypass LocalNasikoAdapter redaction by appending a raw span line.
+    jsonl = Path(orch.svc.settings.trace_dir) / f"{run_id}.jsonl"
+    existing = jsonl.read_text(encoding="utf-8") if jsonl.exists() else ""
+    jsonl.write_text(
+        existing
+        + (
+            f'{{"run_id":"{run_id}","step_name":"leak","attempt":1,'
+            f'"status":"completed","tool_calls":[{{"tool":"x","args":{{"api_token":"{leaked}"}}}}],'
+            f'"latency_ms":0,"tokens_used":0,"message":null,'
+            f'"timestamp":"2026-01-01T00:00:00Z","metadata":{{}}}}\n'
+        ),
+        encoding="utf-8",
+    )
+    state = orch.get_state(run_id)
+    audit = build_credential_audit(orch, state)
+    assert audit["zero_secret_leakage"] is False
+    assert any(leaked == hit or leaked in hit for hit in audit["leak_hits"])

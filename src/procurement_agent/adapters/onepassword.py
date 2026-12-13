@@ -210,13 +210,18 @@ class LiveOnePasswordAdapter:
                 f"Timed out reading secret via `op read {ref}`."
             ) from exc
         if completed.returncode != 0:
-            err = (completed.stderr or completed.stdout or "").strip()
+            # Never echo stdout/stderr — they may contain secret material.
             raise AdapterConfigurationError(
-                f"`op read {ref}` failed (exit {completed.returncode}): {err or 'unknown error'}"
+                f"`op read` failed for reference {ref!r} "
+                f"(exit {completed.returncode}). "
+                "Inspect the 1Password CLI locally; raw CLI output is omitted "
+                "from this error to avoid secret leakage."
             )
         secret = completed.stdout.strip()
         if not secret:
-            raise AdapterConfigurationError(f"`op read {ref}` returned an empty secret.")
+            raise AdapterConfigurationError(
+                f"`op read` returned an empty secret for reference {ref!r}."
+            )
         return secret
 
     def _read_via_connect(self, ref: str) -> str:
@@ -236,14 +241,20 @@ class LiveOnePasswordAdapter:
             with urllib.request.urlopen(req, timeout=self.timeout_s) as resp:
                 raw = resp.read().decode("utf-8")
         except urllib.error.HTTPError as exc:
-            detail = exc.read().decode("utf-8", errors="replace")
+            # Drain the body so the socket can close, but never include it
+            # in the exception — Connect error payloads may embed secrets.
+            try:
+                exc.read()
+            except Exception:  # noqa: BLE001
+                pass
             raise AdapterConfigurationError(
-                f"1Password Connect secret read failed for {ref}: "
-                f"HTTP {exc.code} {detail.strip() or exc.reason}"
+                f"1Password Connect secret read failed for reference {ref!r}: "
+                f"HTTP {exc.code}. Response body omitted to avoid secret leakage."
             ) from exc
         except urllib.error.URLError as exc:
             raise AdapterConfigurationError(
-                f"1Password Connect host unreachable at {self.connect_host}: {exc.reason}"
+                f"1Password Connect host unreachable at {self.connect_host}: "
+                f"{type(exc.reason).__name__ if exc.reason else 'URLError'}"
             ) from exc
 
         # Connect may return plain text or JSON {"value": "..."}.

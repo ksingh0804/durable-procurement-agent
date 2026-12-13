@@ -6,6 +6,7 @@ dicts / lists so they can be unit-tested without a live Streamlit server.
 
 from __future__ import annotations
 
+import re
 from typing import Any
 
 from procurement_agent.exceptions import SimulatedCrashError
@@ -22,6 +23,62 @@ from procurement_agent.orchestrator import ProcurementOrchestrator
 CRASH_AFTER_OPTIONS: tuple[str, ...] = ("None",) + tuple(
     step.value for step in CRASHABLE_STEPS
 )
+
+# Patterns that indicate a leaked credential / API token in *string values*.
+# Keys like ``op_reference`` are ignored because we walk values only.
+_SECRET_LIKE_PATTERNS: tuple[re.Pattern[str], ...] = tuple(
+    re.compile(p, re.IGNORECASE)
+    for p in (
+        r"\bops_[A-Za-z0-9_-]+",  # 1Password service-account tokens
+        r"\bop_[A-Za-z0-9_-]{8,}",  # op_… API tokens (not op:// refs)
+        r"\bBearer\s+[A-Za-z0-9._\-+=/]+",
+        r"\bsk-[A-Za-z0-9_-]{8,}",
+        r"\btok_[A-Za-z0-9_-]+",
+        r"vendor-secret",
+    )
+)
+_SAFE_VALUE_PREFIXES = ("op://", "***")
+
+
+def _iter_string_values(payload: Any) -> list[str]:
+    """Collect string values from nested dict/list structures (keys ignored)."""
+    found: list[str] = []
+    if isinstance(payload, str):
+        found.append(payload)
+    elif isinstance(payload, dict):
+        for value in payload.values():
+            found.extend(_iter_string_values(value))
+    elif isinstance(payload, (list, tuple, set)):
+        for item in payload:
+            found.extend(_iter_string_values(item))
+    elif payload is None or isinstance(payload, (bool, int, float)):
+        pass
+    else:
+        # Fallback for unexpected objects (e.g. datetime already serialized).
+        found.append(str(payload))
+    return found
+
+
+def find_secret_like_values(payload: Any) -> list[str]:
+    """Return secret-like substrings found in payload *values* (not keys)."""
+    hits: list[str] = []
+    for text in _iter_string_values(payload):
+        if not text or text.startswith(_SAFE_VALUE_PREFIXES):
+            continue
+        for pattern in _SECRET_LIKE_PATTERNS:
+            for match in pattern.finditer(text):
+                value = match.group(0)
+                if value not in hits:
+                    hits.append(value)
+    return hits
+
+
+def scan_for_secret_leakage(*payloads: Any) -> bool:
+    """Return True when no secret-like values appear in any payload."""
+    for payload in payloads:
+        if find_secret_like_values(payload):
+            return False
+    return True
 
 
 def list_sku_choices(orch: ProcurementOrchestrator) -> list[dict[str, Any]]:
@@ -382,7 +439,9 @@ def build_credential_audit(
                     }
                 )
 
-    return {
+    run_payload = state.model_dump(mode="json")
+    span_payload = [s.model_dump(mode="json") for s in spans]
+    audit_without_flag = {
         "enforced_scope": "execute_po",
         "scope_rule": (
             "Vendor credentials are retrieved ONLY during execute_po and ONLY after "
@@ -394,10 +453,27 @@ def build_credential_audit(
         "executed": executed,
         "redacted_confirmation": redacted_confirmation,
         "secret_tool_calls": secret_tool_calls,
-        "zero_secret_leakage": True,
         "notes": [
             "Checkpoints and Nasiko spans redact token/secret fields as ***REDACTED***.",
             "Rejecting a PO never invokes 1Password.",
             "Live adapters enforce the same scope boundary before `op` / Connect calls.",
         ],
+    }
+    leak_hits = (
+        find_secret_like_values(run_payload)
+        + find_secret_like_values(span_payload)
+        + find_secret_like_values(audit_without_flag)
+    )
+    # Deduplicate while preserving order.
+    seen: set[str] = set()
+    unique_hits: list[str] = []
+    for hit in leak_hits:
+        if hit not in seen:
+            seen.add(hit)
+            unique_hits.append(hit)
+
+    return {
+        **audit_without_flag,
+        "zero_secret_leakage": len(unique_hits) == 0,
+        "leak_hits": unique_hits,
     }

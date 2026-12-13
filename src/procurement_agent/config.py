@@ -87,9 +87,53 @@ class Settings(BaseSettings):
         return (self.nasiko_api_url or self.nasiko_endpoint or "").strip()
 
 
+# Allowed backend selectors (lowercase). Unknown values fail closed.
+GRAPH_BACKENDS_LOCAL = frozenset({"local"})
+GRAPH_BACKENDS_LIVE = frozenset({"neo4j"})
+LLM_BACKENDS_LOCAL = frozenset({"local"})
+LLM_BACKENDS_LIVE = frozenset({"crewai"})
+DIAGRID_BACKENDS_LOCAL = frozenset({"local"})
+DIAGRID_BACKENDS_LIVE = frozenset({"diagrid", "live"})
+NASIKO_BACKENDS_LOCAL = frozenset({"local"})
+NASIKO_BACKENDS_LIVE = frozenset({"nasiko", "live"})
+ONEPASSWORD_BACKENDS_LOCAL = frozenset({"local"})
+ONEPASSWORD_BACKENDS_LIVE = frozenset({"1password", "onepassword", "live"})
+
+
 def is_live_backend(value: str, *, aliases: set[str]) -> bool:
-    """Return True when an env backend selects the live implementation."""
+    """Return True when an env backend selects the live implementation.
+
+    Prefer :func:`resolve_backend_mode` for fail-closed validation of unknown
+    values. This helper remains for simple membership checks in tests.
+    """
     return value.strip().lower() in {a.lower() for a in aliases} | {"live"}
+
+
+def resolve_backend_mode(
+    value: str,
+    *,
+    name: str,
+    local_values: frozenset[str],
+    live_values: frozenset[str],
+) -> str:
+    """Validate a backend env var and return ``\"local\"`` or ``\"live\"``.
+
+    Raises :class:`AdapterConfigurationError` for unrecognized values instead of
+    silently falling back to local adapters.
+    """
+    from procurement_agent.exceptions import AdapterConfigurationError
+
+    normalized = (value or "").strip().lower()
+    allowed = local_values | live_values
+    if normalized not in allowed:
+        raise AdapterConfigurationError(
+            f"Unrecognized {name}={value!r}. "
+            f"Allowed values: {sorted(allowed)}. "
+            "Refusing to silently fall back to local adapters."
+        )
+    if normalized in live_values:
+        return "live"
+    return "local"
 
 
 @lru_cache

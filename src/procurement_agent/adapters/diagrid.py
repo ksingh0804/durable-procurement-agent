@@ -248,14 +248,17 @@ class LiveDiagridAdapter:
         except urllib.error.HTTPError as exc:
             if allow_404 and exc.code == 404:
                 return None
-            detail = exc.read().decode("utf-8", errors="replace")
+            try:
+                exc.read()
+            except Exception:  # noqa: BLE001
+                pass
             raise AdapterConfigurationError(
                 f"Diagrid/Dapr state request failed ({method} {path}): "
-                f"HTTP {exc.code} {detail.strip() or exc.reason}"
+                f"HTTP {exc.code}. Response body omitted to avoid secret leakage."
             ) from exc
         except urllib.error.URLError as exc:
             raise AdapterConfigurationError(
-                f"Diagrid/Dapr state endpoint unreachable at {self.api_url}: {exc.reason}. "
+                f"Diagrid/Dapr state endpoint unreachable at {self.api_url}. "
                 "Check DIAGRID_API_URL / DAPR_HTTP_ENDPOINT and network access."
             ) from exc
 
