@@ -13,10 +13,14 @@ from procurement_agent.config import get_settings
 from procurement_agent.crew.agents import InventoryAnalyst, PODrafter, SourcingAgent
 from procurement_agent.exceptions import CredentialScopeError, WorkflowStateError
 from procurement_agent.graph.local import LocalGraphAdapter
-from procurement_agent.models import RunStatus, SpanStatus, WorkflowStep, utc_now
-from procurement_agent.models import PurchaseOrderDraft
+from procurement_agent.models import (
+    PurchaseOrderDraft,
+    RunStatus,
+    SpanStatus,
+    WorkflowStep,
+    utc_now,
+)
 from procurement_agent.orchestrator import ProcurementOrchestrator
-
 
 HEALTHY_SKUS = ("SKU-SEAL-Kit-A", "SKU-BELT-V45", "SKU-COUPLING-FLEX")
 

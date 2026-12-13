@@ -4,7 +4,7 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "procurement-agent"
-version = "0.1.0"
+version = "0.2.0"
 description = "Durable multi-agent procurement & restock workflow (CrewAI, Neo4j/Relate, Diagrid, Nasiko, 1Password)"
 readme = "README.md"
 requires-python = ">=3.11"
@@ -23,6 +23,10 @@ dependencies = [
 dev = [
   "pytest>=8.0",
   "pytest-cov>=4.1",
+  "ruff>=0.6",
+]
+ui = [
+  "streamlit>=1.38",
 ]
 neo4j = [
   "neo4j>=5.15",
@@ -34,7 +38,7 @@ onepassword = [
   "onepassword-sdk>=0.1",
 ]
 all = [
-  "procurement-agent[dev,neo4j,crewai,onepassword]",
+  "procurement-agent[dev,ui,neo4j,crewai,onepassword]",
 ]
 
 [project.scripts]
@@ -54,3 +58,14 @@ addopts = "-q"
 [tool.coverage.run]
 source = ["procurement_agent"]
 branch = true
+
+[tool.ruff]
+target-version = "py311"
+line-length = 100
+src = ["src", "tests"]
+
+[tool.ruff.lint]
+select = ["E", "F", "I", "B", "UP"]
+ignore = [
+  "UP042",  # keep str Enum subclasses for pydantic/JSON compatibility
+]

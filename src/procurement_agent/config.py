@@ -46,19 +46,29 @@ class Settings(BaseSettings):
     anthropic_api_key: str | None = Field(default=None, alias="ANTHROPIC_API_KEY")
     crewai_model: str = Field(default="gpt-4o-mini", alias="CREWAI_MODEL")
 
+    # Diagrid / Dapr (live)
+    diagrid_api_url: str | None = Field(default=None, alias="DIAGRID_API_URL")
+    dapr_http_endpoint: str | None = Field(default=None, alias="DAPR_HTTP_ENDPOINT")
+    diagrid_api_token: str | None = Field(default=None, alias="DIAGRID_API_TOKEN")
     diagrid_api_key: str | None = Field(default=None, alias="DIAGRID_API_KEY")
     diagrid_app_id: str = Field(default="procurement-agent", alias="DIAGRID_APP_ID")
+    diagrid_state_store: str = Field(default="statestore", alias="DIAGRID_STATE_STORE")
 
+    # Nasiko (live)
     nasiko_api_key: str | None = Field(default=None, alias="NASIKO_API_KEY")
+    nasiko_api_url: str | None = Field(default=None, alias="NASIKO_API_URL")
     nasiko_endpoint: str = Field(
         default="https://api.nasiko.ai/v1/traces",
         alias="NASIKO_ENDPOINT",
     )
 
+    # 1Password (live)
     op_service_account_token: str | None = Field(
         default=None, alias="OP_SERVICE_ACCOUNT_TOKEN"
     )
     op_vault_id: str = Field(default="procurement", alias="OP_VAULT_ID")
+    op_connect_host: str | None = Field(default=None, alias="OP_CONNECT_HOST")
+    op_connect_token: str | None = Field(default=None, alias="OP_CONNECT_TOKEN")
 
     demo_sku: str = Field(default="SKU-WIDGET-100", alias="DEMO_SKU")
     demo_approver: str = Field(default="Ops Manager", alias="DEMO_APPROVER")
@@ -66,6 +76,20 @@ class Settings(BaseSettings):
     def ensure_dirs(self) -> None:
         self.state_dir.mkdir(parents=True, exist_ok=True)
         self.trace_dir.mkdir(parents=True, exist_ok=True)
+
+    def resolved_diagrid_api_url(self) -> str | None:
+        return self.diagrid_api_url or self.dapr_http_endpoint
+
+    def resolved_diagrid_token(self) -> str | None:
+        return self.diagrid_api_token or self.diagrid_api_key
+
+    def resolved_nasiko_url(self) -> str:
+        return (self.nasiko_api_url or self.nasiko_endpoint or "").strip()
+
+
+def is_live_backend(value: str, *, aliases: set[str]) -> bool:
+    """Return True when an env backend selects the live implementation."""
+    return value.strip().lower() in {a.lower() for a in aliases} | {"live"}
 
 
 @lru_cache

@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from datetime import datetime, timedelta, timezone
+from datetime import UTC, datetime, timedelta
 from uuid import uuid4
 
 from procurement_agent.exceptions import CredentialScopeError
@@ -37,7 +37,7 @@ class VendorClient:
         if not api_token or api_token.startswith("***"):
             raise CredentialScopeError("Vendor API rejected empty/redacted token.")
 
-        ship = datetime.now(timezone.utc) + timedelta(days=draft.lead_time_days)
+        ship = datetime.now(UTC) + timedelta(days=draft.lead_time_days)
         return VendorReceipt(
             confirmation_id=f"VND-{uuid4().hex[:10].upper()}",
             po_id=draft.po_id,

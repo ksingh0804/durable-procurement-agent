@@ -1,3 +1,3 @@
-"""Durable Procurement & Restock Agent — Phase 1 local-first MVP."""
+"""Durable Procurement & Restock Agent — local-first with Phase 2 live adapters."""
 
-__version__ = "0.1.0"
+__version__ = "0.2.0"

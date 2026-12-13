@@ -1,12 +1,18 @@
-"""1Password credential adapters — scoped local secrets + Phase 2 live stub."""
+"""1Password credential adapters — scoped local secrets + live CLI/Connect."""
 
 from __future__ import annotations
 
 import json
+import os
+import shutil
+import subprocess
+import urllib.error
+import urllib.request
 from pathlib import Path
 from typing import Protocol, runtime_checkable
+from urllib.parse import quote
 
-from procurement_agent.exceptions import CredentialScopeError
+from procurement_agent.exceptions import AdapterConfigurationError, CredentialScopeError
 from procurement_agent.models import PurchaseOrderDraft
 
 # Scopes that are NEVER allowed to retrieve vendor API tokens.
@@ -41,6 +47,38 @@ class SecretProviderAdapter(Protocol):
         ...
 
 
+def reference_for_supplier(supplier_id: str, vault_id: str = "procurement") -> str:
+    """Canonical ``op://`` reference for a vendor API token."""
+    return f"op://{vault_id}/vendors/{supplier_id}/api_token"
+
+
+def enforce_execute_po_scope(
+    supplier_id: str,
+    *,
+    scope: str,
+    approved_po: PurchaseOrderDraft | None,
+) -> None:
+    """Shared CredentialScopeError boundary — call BEFORE any external secret fetch."""
+    if scope in UNAUTHORIZED_SCOPES or scope != EXECUTE_SCOPE:
+        raise CredentialScopeError(
+            f"Credential retrieval denied for scope={scope!r}. "
+            f"Vendor tokens require scope={EXECUTE_SCOPE!r}."
+        )
+    if approved_po is None:
+        raise CredentialScopeError(
+            "Credential retrieval denied: approved PurchaseOrderDraft context is required."
+        )
+    if not approved_po.approved:
+        raise CredentialScopeError(
+            f"Credential retrieval denied: PO {approved_po.po_id} is not approved."
+        )
+    if approved_po.supplier_id != supplier_id:
+        raise CredentialScopeError(
+            f"Credential retrieval denied: PO supplier {approved_po.supplier_id} "
+            f"does not match requested supplier {supplier_id}."
+        )
+
+
 class LocalOnePasswordAdapter:
     """File-backed secrets with strict scoped credential retrieval.
 
@@ -56,9 +94,10 @@ class LocalOnePasswordAdapter:
         if not path.exists():
             raise FileNotFoundError(f"Local secrets file not found: {path}")
         self._secrets: dict[str, str] = json.loads(path.read_text(encoding="utf-8"))
+        self.vault_id = "procurement"
 
     def reference_for(self, supplier_id: str) -> str:
-        return f"op://procurement/vendors/{supplier_id}/api_token"
+        return reference_for_supplier(supplier_id, vault_id=self.vault_id)
 
     def get_vendor_token(
         self,
@@ -67,25 +106,7 @@ class LocalOnePasswordAdapter:
         scope: str,
         approved_po: PurchaseOrderDraft | None = None,
     ) -> str:
-        if scope in UNAUTHORIZED_SCOPES or scope != EXECUTE_SCOPE:
-            raise CredentialScopeError(
-                f"Credential retrieval denied for scope={scope!r}. "
-                f"Vendor tokens require scope={EXECUTE_SCOPE!r}."
-            )
-        if approved_po is None:
-            raise CredentialScopeError(
-                "Credential retrieval denied: approved PurchaseOrderDraft context is required."
-            )
-        if not approved_po.approved:
-            raise CredentialScopeError(
-                f"Credential retrieval denied: PO {approved_po.po_id} is not approved."
-            )
-        if approved_po.supplier_id != supplier_id:
-            raise CredentialScopeError(
-                f"Credential retrieval denied: PO supplier {approved_po.supplier_id} "
-                f"does not match requested supplier {supplier_id}."
-            )
-
+        enforce_execute_po_scope(supplier_id, scope=scope, approved_po=approved_po)
         ref = self.reference_for(supplier_id)
         try:
             return self._secrets[ref]
@@ -99,18 +120,57 @@ class LocalOnePasswordAdapter:
 
 
 class LiveOnePasswordAdapter:
-    """Phase 2 scaffold for 1Password Connect / Service Accounts.
+    """Live 1Password secret provider via CLI (``op read``) or Connect REST API.
 
-    Activate with ``ONEPASSWORD_BACKEND=live`` and ``OP_SERVICE_ACCOUNT_TOKEN``.
+    Configuration (fail-closed at construction) — one of:
+
+    - Service account CLI: ``OP_SERVICE_ACCOUNT_TOKEN`` (+ ``op`` binary on PATH)
+    - Connect API: ``OP_CONNECT_HOST`` + ``OP_CONNECT_TOKEN``
+
+    Scope enforcement is identical to the local adapter and always runs
+    *before* any ``op`` or Connect call.
     """
 
     def __init__(
         self,
+        *,
         service_account_token: str | None = None,
         vault_id: str = "procurement",
+        connect_host: str | None = None,
+        connect_token: str | None = None,
+        op_binary: str | None = None,
+        timeout_s: float = 20.0,
     ) -> None:
-        self.service_account_token = service_account_token
+        self.service_account_token = (service_account_token or "").strip() or None
         self.vault_id = vault_id
+        self.connect_host = (connect_host or "").strip().rstrip("/") or None
+        self.connect_token = (connect_token or "").strip() or None
+        self.timeout_s = timeout_s
+        self._op_binary = op_binary or shutil.which("op")
+
+        has_cli = bool(self.service_account_token)
+        has_connect = bool(self.connect_host and self.connect_token)
+
+        if not has_cli and not has_connect:
+            raise AdapterConfigurationError(
+                "Live 1Password backend selected but required configuration is missing. "
+                "Provide OP_SERVICE_ACCOUNT_TOKEN (for `op read`) and/or "
+                "OP_CONNECT_HOST + OP_CONNECT_TOKEN (for Connect REST). "
+                "Set ONEPASSWORD_BACKEND=local for zero-config demos."
+            )
+
+        # Prefer Connect when fully configured; otherwise CLI.
+        self._mode = "connect" if has_connect else "cli"
+
+        if self._mode == "cli" and not self._op_binary:
+            raise AdapterConfigurationError(
+                "Live 1Password CLI mode requires the `op` binary on PATH when "
+                "OP_SERVICE_ACCOUNT_TOKEN is set. Install the 1Password CLI, or use "
+                "OP_CONNECT_HOST + OP_CONNECT_TOKEN instead."
+            )
+
+    def reference_for(self, supplier_id: str) -> str:
+        return reference_for_supplier(supplier_id, vault_id=self.vault_id)
 
     def get_vendor_token(
         self,
@@ -119,10 +179,89 @@ class LiveOnePasswordAdapter:
         scope: str,
         approved_po: PurchaseOrderDraft | None = None,
     ) -> str:
-        raise NotImplementedError(
-            "LiveOnePasswordAdapter is a Phase 2 stub. "
-            "Set ONEPASSWORD_BACKEND=local for Phase 1."
+        # CRITICAL: enforce scope before any external secret call.
+        enforce_execute_po_scope(supplier_id, scope=scope, approved_po=approved_po)
+        ref = self.reference_for(supplier_id)
+        if self._mode == "connect":
+            return self._read_via_connect(ref)
+        return self._read_via_cli(ref)
+
+    def _read_via_cli(self, ref: str) -> str:
+        assert self._op_binary is not None
+        env = {
+            **os.environ,
+            "OP_SERVICE_ACCOUNT_TOKEN": self.service_account_token or "",
+        }
+        try:
+            completed = subprocess.run(
+                [self._op_binary, "read", ref],
+                check=False,
+                capture_output=True,
+                text=True,
+                timeout=self.timeout_s,
+                env=env,
+            )
+        except FileNotFoundError as exc:
+            raise AdapterConfigurationError(
+                "1Password CLI (`op`) not found on PATH."
+            ) from exc
+        except subprocess.TimeoutExpired as exc:
+            raise AdapterConfigurationError(
+                f"Timed out reading secret via `op read {ref}`."
+            ) from exc
+        if completed.returncode != 0:
+            err = (completed.stderr or completed.stdout or "").strip()
+            raise AdapterConfigurationError(
+                f"`op read {ref}` failed (exit {completed.returncode}): {err or 'unknown error'}"
+            )
+        secret = completed.stdout.strip()
+        if not secret:
+            raise AdapterConfigurationError(f"`op read {ref}` returned an empty secret.")
+        return secret
+
+    def _read_via_connect(self, ref: str) -> str:
+        assert self.connect_host and self.connect_token
+        # Connect Secrets API: GET /v1/secrets/{op_reference}
+        encoded = quote(ref, safe="")
+        url = f"{self.connect_host}/v1/secrets/{encoded}"
+        req = urllib.request.Request(
+            url,
+            headers={
+                "Authorization": f"Bearer {self.connect_token}",
+                "Content-Type": "application/json",
+            },
+            method="GET",
         )
+        try:
+            with urllib.request.urlopen(req, timeout=self.timeout_s) as resp:
+                raw = resp.read().decode("utf-8")
+        except urllib.error.HTTPError as exc:
+            detail = exc.read().decode("utf-8", errors="replace")
+            raise AdapterConfigurationError(
+                f"1Password Connect secret read failed for {ref}: "
+                f"HTTP {exc.code} {detail.strip() or exc.reason}"
+            ) from exc
+        except urllib.error.URLError as exc:
+            raise AdapterConfigurationError(
+                f"1Password Connect host unreachable at {self.connect_host}: {exc.reason}"
+            ) from exc
+
+        # Connect may return plain text or JSON {"value": "..."}.
+        try:
+            parsed = json.loads(raw)
+            if isinstance(parsed, dict) and "value" in parsed:
+                secret = str(parsed["value"])
+            else:
+                secret = raw.strip()
+        except json.JSONDecodeError:
+            secret = raw.strip()
+        if not secret:
+            raise AdapterConfigurationError(
+                f"1Password Connect returned an empty secret for {ref}."
+            )
+        return secret
 
     def redact(self, value: str) -> str:
+        if not value:
+            return REDACTED
         return REDACTED

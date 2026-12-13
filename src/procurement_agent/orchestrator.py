@@ -14,6 +14,7 @@ from procurement_agent.exceptions import (
 from procurement_agent.factory import AppServices, build_services
 from procurement_agent.models import (
     CRASHABLE_STEPS,
+    WORKFLOW_STEPS,
     DecisionRecord,
     RecoverySummary,
     RunStatus,
@@ -21,7 +22,6 @@ from procurement_agent.models import (
     TraceSpan,
     WorkflowState,
     WorkflowStep,
-    WORKFLOW_STEPS,
     utc_now,
 )
 

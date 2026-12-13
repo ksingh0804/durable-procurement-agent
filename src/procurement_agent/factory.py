@@ -1,4 +1,4 @@
-"""Compose local-first adapters from settings (swappable for Phase 2)."""
+"""Compose local-first adapters from settings (swappable for Phase 2 live backends)."""
 
 from __future__ import annotations
 
@@ -12,7 +12,7 @@ from procurement_agent.adapters.onepassword import (
     LocalOnePasswordAdapter,
 )
 from procurement_agent.adapters.vendor import VendorClient
-from procurement_agent.config import Settings, get_settings
+from procurement_agent.config import Settings, get_settings, is_live_backend
 from procurement_agent.crew.crewai_runner import CrewAIRunner
 from procurement_agent.crew.local_llm import LocalCrewRunner
 from procurement_agent.graph.local import LocalGraphAdapter
@@ -57,24 +57,35 @@ def build_services(
     else:
         graph = LocalGraphAdapter(seed_path=cfg.seed_graph)
 
-    if cfg.diagrid_backend.lower() == "live":
+    if is_live_backend(cfg.diagrid_backend, aliases={"diagrid"}):
         workflow: LocalDiagridAdapter | LiveDiagridAdapter = LiveDiagridAdapter(
-            api_key=cfg.diagrid_api_key, app_id=cfg.diagrid_app_id
+            api_url=cfg.resolved_diagrid_api_url(),
+            api_token=cfg.resolved_diagrid_token(),
+            api_key=cfg.diagrid_api_key,
+            app_id=cfg.diagrid_app_id,
+            state_store=cfg.diagrid_state_store,
         )
     else:
         workflow = LocalDiagridAdapter(state_dir=cfg.state_dir)
 
-    if cfg.nasiko_backend.lower() == "live":
+    if is_live_backend(cfg.nasiko_backend, aliases={"nasiko"}):
         tracer: LocalNasikoAdapter | LiveNasikoAdapter = LiveNasikoAdapter(
-            api_key=cfg.nasiko_api_key, endpoint=cfg.nasiko_endpoint
+            api_key=cfg.nasiko_api_key,
+            api_url=cfg.resolved_nasiko_url(),
+            endpoint=cfg.nasiko_endpoint,
+            buffer_dir=cfg.trace_dir / "nasiko-live",
         )
     else:
         tracer = LocalNasikoAdapter(trace_dir=cfg.trace_dir)
 
-    if cfg.onepassword_backend.lower() == "live":
+    if is_live_backend(
+        cfg.onepassword_backend, aliases={"1password", "onepassword"}
+    ):
         secrets: LocalOnePasswordAdapter | LiveOnePasswordAdapter = LiveOnePasswordAdapter(
             service_account_token=cfg.op_service_account_token,
             vault_id=cfg.op_vault_id,
+            connect_host=cfg.op_connect_host,
+            connect_token=cfg.op_connect_token,
         )
     else:
         secrets = LocalOnePasswordAdapter(secrets_file=cfg.secrets_file)
