@@ -3,7 +3,6 @@
 from __future__ import annotations
 
 import json
-from typing import Optional
 
 import typer
 from rich.console import Console
@@ -43,7 +42,10 @@ def _print_state(state) -> None:
         table.add_row("PO", state.draft.po_id)
         table.add_row("Supplier", f"{state.draft.supplier_id} ({state.draft.supplier_name})")
         table.add_row("Qty / Total", f"{state.draft.quantity} / ${state.draft.total_cost:.2f}")
-        table.add_row("Citations", ", ".join(state.draft.citations[:6]) + ("…" if len(state.draft.citations) > 6 else ""))
+        cites = ", ".join(state.draft.citations[:6])
+        if len(state.draft.citations) > 6:
+            cites += "…"
+        table.add_row("Citations", cites)
     if state.receipt:
         table.add_row("Confirmation", state.receipt.confirmation_id)
     if state.assessment and state.status == RunStatus.NO_RESTOCK:
@@ -63,7 +65,7 @@ def _print_state(state) -> None:
 @app.command("run")
 def run_cmd(
     sku: str = typer.Option(..., "--sku", help="SKU ID to restock, e.g. SKU-WIDGET-100"),
-    crash_after: Optional[str] = typer.Option(
+    crash_after: str | None = typer.Option(
         None,
         "--crash-after",
         help=(
@@ -210,11 +212,11 @@ def trace_cmd(run_id: str = typer.Argument(...)) -> None:
 
 @app.command("demo-crash-recovery")
 def demo_crash_recovery_cmd(
-    sku: Optional[str] = typer.Option(None, "--sku", help="SKU to use for the demo"),
+    sku: str | None = typer.Option(None, "--sku", help="SKU to use for the demo"),
     crash_after: str = typer.Option(
         "graph_sourcing", "--crash-after", help="Step to crash after"
     ),
-    approver: Optional[str] = typer.Option(None, "--approver"),
+    approver: str | None = typer.Option(None, "--approver"),
 ) -> None:
     """Run crash → resume → approve → execute and print Nasiko recovery proof."""
     from procurement_agent.config import get_settings

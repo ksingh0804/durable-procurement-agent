@@ -10,7 +10,6 @@ from typer.testing import CliRunner
 from procurement_agent.cli import app
 from procurement_agent.config import get_settings
 
-
 runner = CliRunner()
 
 
@@ -69,7 +68,14 @@ def test_cli_run_resume_approve_trace() -> None:
 
     resumed = runner.invoke(app, ["resume", run_id])
     assert resumed.exit_code == 0, resumed.output
-    assert "WAITING_APPROVAL" in resumed.output or "Waiting" in resumed.output or "Paused" in resumed.output or "await_approval" in resumed.output.lower() or "WAITING" in resumed.output
+    out = resumed.output
+    assert (
+        "WAITING_APPROVAL" in out
+        or "Waiting" in out
+        or "Paused" in out
+        or "await_approval" in out.lower()
+        or "WAITING" in out
+    )
 
     approved = runner.invoke(app, ["approve", run_id, "--approver", "CLI Tester"])
     assert approved.exit_code == 0, approved.output

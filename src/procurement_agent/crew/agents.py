@@ -52,7 +52,14 @@ class InventoryAnalyst:
             urgency=sku.urgency if needs_restock else "none",
             trigger_reason=",".join(reasons),
             needs_restock=needs_restock,
-            citations=[sku.id, f"WH-{sku.warehouse}" if not sku.warehouse.startswith("WH-") else sku.warehouse],
+            citations=[
+                sku.id,
+                (
+                    f"WH-{sku.warehouse}"
+                    if not sku.warehouse.startswith("WH-")
+                    else sku.warehouse
+                ),
+            ],
         )
         # Prefer exact warehouse id citation from seed data.
         assessment.citations = [sku.id, sku.warehouse]
@@ -170,8 +177,14 @@ class SourcingAgent:
             )
         )
         rationale_parts = [
-            f"Selected {selected.supplier_name} ({selected.supplier_id}) via {selected.relationship_id}",
-            f"unit_cost={selected.unit_cost}, lead_time_days={selected.lead_time_days}, moq={selected.moq}",
+            (
+                f"Selected {selected.supplier_name} ({selected.supplier_id}) "
+                f"via {selected.relationship_id}"
+            ),
+            (
+                f"unit_cost={selected.unit_cost}, "
+                f"lead_time_days={selected.lead_time_days}, moq={selected.moq}"
+            ),
             f"order_qty={order_qty}",
         ]
         if used_substitute:

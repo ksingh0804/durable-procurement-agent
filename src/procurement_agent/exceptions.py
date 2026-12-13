@@ -31,3 +31,7 @@ class WorkflowStateError(ProcurementError):
 
 class GraphLookupError(ProcurementError):
     """Raised when required graph entities cannot be found."""
+
+
+class AdapterConfigurationError(ProcurementError):
+    """Raised when a live adapter is selected without required env/config."""

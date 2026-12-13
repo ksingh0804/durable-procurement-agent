@@ -20,7 +20,11 @@ from procurement_agent.models import (
 class LocalGraphAdapter:
     """Embedded graph seeded from ``data/seed_graph.json``."""
 
-    def __init__(self, seed_path: Path | str | None = None, data: dict[str, Any] | None = None) -> None:
+    def __init__(
+        self,
+        seed_path: Path | str | None = None,
+        data: dict[str, Any] | None = None,
+    ) -> None:
         if data is not None:
             payload = deepcopy(data)
         else:
@@ -71,7 +75,12 @@ class LocalGraphAdapter:
         for rel in self._relationships.values():
             if rel.sku_id == sku_id:
                 options.append((rel, self.get_supplier(rel.supplier_id)))
-        options.sort(key=lambda pair: (0 if pair[0].role == "primary" else 1, pair[0].lead_time_days))
+        options.sort(
+            key=lambda pair: (
+                0 if pair[0].role == "primary" else 1,
+                pair[0].lead_time_days,
+            )
+        )
         return options
 
     def get_approved_substitutes(self, sku_id: str) -> list[SubstituteRecord]:

@@ -1,6 +1,6 @@
 # Durable Procurement & Restock Agent
 
-**Phase 1 local-first MVP** — a production-minded Python 3.11+ multi-agent procurement system that anyone can clone, install, and demo with **zero external services or paid API keys**, while keeping clean `Protocol` / ABC adapter seams for live Neo4j/Relate, CrewAI LLMs, Diagrid, Nasiko, and 1Password in Phase 2.
+**Phase 2** — a production-minded Python 3.11+ multi-agent procurement system that anyone can clone, install, and demo with **zero external services or paid API keys**, plus optional live Diagrid / Nasiko / 1Password adapters, GitHub Actions CI, and a Streamlit Approval & Recovery dashboard.
 
 When a warehouse SKU hits reorder point (or a primary supplier reports stockout / delayed shipment), three agents collaborate to draft a graph-cited purchase order, pause for human approval, then retrieve a **scoped** vendor credential and submit the PO — with durable checkpoints so a mid-run crash resumes without re-executing completed work.
 
@@ -100,6 +100,9 @@ pytest
 
 # End-to-end crash → resume → approve → execute demo
 procurement-agent demo-crash-recovery
+
+# Optional: Approval & Recovery dashboard (Streamlit)
+pip install -e ".[ui]" && streamlit run src/procurement_agent/ui/dashboard.py
 ```
 
 Optional: copy `.env.example` → `.env` (defaults are already local-first).
@@ -176,17 +179,35 @@ procurement-agent trace <run_id>
 
 ---
 
-## Phase 1 vs Phase 2 configuration
+## Approval & Recovery Dashboard (Streamlit)
 
-| Concern | Phase 1 (default) | Phase 2 (live) |
+```bash
+pip install -e ".[ui]" && streamlit run src/procurement_agent/ui/dashboard.py
+```
+
+The dashboard lets you trigger restock runs (with optional `--crash-after` simulation), inspect graph-grounded supplier evidence and PO citations, resume crashed runs from the last Diagrid checkpoint, review Nasiko spans + recovery proof (`0` duplicate steps / tokens), and approve or reject pending POs with a 1Password credential-scope audit panel. Core tests do **not** require Streamlit — helpers in `src/procurement_agent/ui/helpers.py` are pure and pytest-covered.
+
+---
+
+## Live adapter wiring (optional)
+
+Local backends remain the default when env vars are unset — `pytest` and the CLI work with zero keys. Flip any backend independently:
+
+| Concern | Default (local) | Live switch |
 |---|---|---|
-| Graph | `GRAPH_BACKEND=local` → `LocalGraphAdapter` + `data/seed_graph.json` | `GRAPH_BACKEND=neo4j` + Bolt URI (`pip install .[neo4j]`) |
-| LLM / agents | `LLM_MODE=local` → deterministic agents | `LLM_MODE=crewai` + API key (`pip install .[crewai]`) |
-| Durable workflow | `DIAGRID_BACKEND=local` → SQLite under `.runs/` | `DIAGRID_BACKEND=live` → `LiveDiagridAdapter` stub |
-| Tracing | `NASIKO_BACKEND=local` → JSONL under `.traces/` | `NASIKO_BACKEND=live` → `LiveNasikoAdapter` stub |
-| Secrets | `ONEPASSWORD_BACKEND=local` → `data/local_secrets.json` | `ONEPASSWORD_BACKEND=live` + service account (`pip install .[onepassword]`) |
+| Graph | `GRAPH_BACKEND=local` | `GRAPH_BACKEND=neo4j` + Bolt URI (`pip install .[neo4j]`) |
+| LLM / agents | `LLM_MODE=local` | `LLM_MODE=crewai` + API key (`pip install .[crewai]`) |
+| Durable workflow | `DIAGRID_BACKEND=local` → SQLite under `.runs/` | `DIAGRID_BACKEND=diagrid` or `live` + `DIAGRID_API_URL` (or `DAPR_HTTP_ENDPOINT`) + `DIAGRID_API_TOKEN` |
+| Tracing | `NASIKO_BACKEND=local` → JSONL under `.traces/` | `NASIKO_BACKEND=nasiko` or `live` + `NASIKO_API_URL` + `NASIKO_API_KEY` |
+| Secrets | `ONEPASSWORD_BACKEND=local` → `data/local_secrets.json` | `ONEPASSWORD_BACKEND=1password` or `live` + `OP_SERVICE_ACCOUNT_TOKEN` (CLI `op read`) and/or `OP_CONNECT_HOST` + `OP_CONNECT_TOKEN` |
 
-All Phase 2 knobs are documented in `.env.example`. Adapter interfaces live under `src/procurement_agent/adapters/` and `src/procurement_agent/graph/` so live drivers plug in without rewriting the orchestrator.
+Live adapters **fail closed** with clear `AdapterConfigurationError` messages when required env vars (or the `op` CLI) are missing. The 1Password live adapter enforces the same `execute_po` + approved-PO `CredentialScopeError` boundary *before* calling `op` or Connect — zero secret leakage into checkpoints or traces.
+
+All knobs are documented in `.env.example`.
+
+### CI
+
+GitHub Actions (`.github/workflows/ci.yml`) runs on pushes and PRs to `main`: `ruff check`, `pytest`, and `procurement-agent demo-crash-recovery` on Python 3.11 with `pip install -e ".[dev]"`.
 
 ---
 
@@ -194,16 +215,18 @@ All Phase 2 knobs are documented in `.env.example`. Adapter interfaces live unde
 
 ```
 src/procurement_agent/
-  adapters/          # Diagrid, Nasiko, 1Password, VendorClient
+  adapters/          # Diagrid, Nasiko, 1Password, VendorClient (local + live)
   crew/              # Inventory Analyst, Sourcing Agent, PO Drafter
   graph/             # GraphStore + Local / Neo4j adapters
+  ui/                # Streamlit dashboard + pure helpers
   cli.py             # procurement-agent console script
   orchestrator.py    # Durable 5-step workflow
   models.py          # Pydantic models (PurchaseOrderDraft, TraceSpan, …)
 data/
   seed_graph.json    # 8 SKUs, suppliers, MOQs, substitutes, prior decisions
-  local_secrets.json # File-backed op:// references for Phase 1
-tests/               # Graph, PO citations, crash/resume, HITL, scoped secrets
+  local_secrets.json # File-backed op:// references for local demos
+tests/               # Graph, PO, crash/resume, HITL, live adapters, UI helpers
+.github/workflows/   # CI: ruff + pytest + crash-recovery smoke
 ```
 
 ---
