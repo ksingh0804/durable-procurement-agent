@@ -1,0 +1,365 @@
+{
+  "skus": [
+    {
+      "id": "SKU-WIDGET-100",
+      "name": "Industrial Widget 100",
+      "category": "fasteners",
+      "unit": "each",
+      "on_hand": 42,
+      "reorder_point": 120,
+      "safety_stock": 80,
+      "max_stock": 500,
+      "warehouse": "WH-EAST-01",
+      "status": "low_stock",
+      "urgency": "high"
+    },
+    {
+      "id": "SKU-BEARING-220",
+      "name": "Precision Bearing 220",
+      "category": "bearings",
+      "unit": "each",
+      "on_hand": 18,
+      "reorder_point": 50,
+      "safety_stock": 30,
+      "max_stock": 200,
+      "warehouse": "WH-EAST-01",
+      "status": "low_stock",
+      "urgency": "critical",
+      "primary_supplier_issue": "delayed_shipment"
+    },
+    {
+      "id": "SKU-SEAL-Kit-A",
+      "name": "Hydraulic Seal Kit A",
+      "category": "seals",
+      "unit": "kit",
+      "on_hand": 95,
+      "reorder_point": 60,
+      "safety_stock": 40,
+      "max_stock": 300,
+      "warehouse": "WH-WEST-02",
+      "status": "ok",
+      "urgency": "none"
+    },
+    {
+      "id": "SKU-MOTOR-3HP",
+      "name": "3HP AC Motor",
+      "category": "motors",
+      "unit": "each",
+      "on_hand": 5,
+      "reorder_point": 15,
+      "safety_stock": 8,
+      "max_stock": 40,
+      "warehouse": "WH-CENTRAL-03",
+      "status": "low_stock",
+      "urgency": "high"
+    },
+    {
+      "id": "SKU-BELT-V45",
+      "name": "V-Belt Profile 45",
+      "category": "belts",
+      "unit": "each",
+      "on_hand": 200,
+      "reorder_point": 100,
+      "safety_stock": 75,
+      "max_stock": 600,
+      "warehouse": "WH-WEST-02",
+      "status": "ok",
+      "urgency": "none"
+    },
+    {
+      "id": "SKU-FILTER-HEPA",
+      "name": "HEPA Intake Filter",
+      "category": "filters",
+      "unit": "each",
+      "on_hand": 12,
+      "reorder_point": 40,
+      "safety_stock": 25,
+      "max_stock": 150,
+      "warehouse": "WH-EAST-01",
+      "status": "low_stock",
+      "urgency": "medium"
+    },
+    {
+      "id": "SKU-GASKET-R12",
+      "name": "Ring Gasket R12",
+      "category": "gaskets",
+      "unit": "each",
+      "on_hand": 8,
+      "reorder_point": 50,
+      "safety_stock": 30,
+      "max_stock": 400,
+      "warehouse": "WH-CENTRAL-03",
+      "status": "stockout",
+      "urgency": "critical",
+      "primary_supplier_issue": "stockout"
+    },
+    {
+      "id": "SKU-COUPLING-FLEX",
+      "name": "Flexible Shaft Coupling",
+      "category": "couplings",
+      "unit": "each",
+      "on_hand": 55,
+      "reorder_point": 40,
+      "safety_stock": 20,
+      "max_stock": 120,
+      "warehouse": "WH-WEST-02",
+      "status": "ok",
+      "urgency": "none"
+    }
+  ],
+  "suppliers": [
+    {
+      "id": "SUP-ACME-PARTS",
+      "name": "Acme Industrial Parts",
+      "region": "US-East",
+      "reliability_score": 0.94,
+      "payment_terms": "Net30"
+    },
+    {
+      "id": "SUP-NORDIC-SUPPLY",
+      "name": "Nordic Supply Co",
+      "region": "EU-North",
+      "reliability_score": 0.91,
+      "payment_terms": "Net45"
+    },
+    {
+      "id": "SUP-PACIFIC-COMP",
+      "name": "Pacific Components Ltd",
+      "region": "APAC",
+      "reliability_score": 0.88,
+      "payment_terms": "Net30"
+    },
+    {
+      "id": "SUP-RAPID-SOURCE",
+      "name": "RapidSource Logistics",
+      "region": "US-Central",
+      "reliability_score": 0.86,
+      "payment_terms": "Net15"
+    },
+    {
+      "id": "SUP-BUDGET-BOLTS",
+      "name": "Budget Bolts Inc",
+      "region": "US-South",
+      "reliability_score": 0.72,
+      "payment_terms": "Prepaid"
+    }
+  ],
+  "supply_relationships": [
+    {
+      "id": "REL-WIDGET-ACME",
+      "sku_id": "SKU-WIDGET-100",
+      "supplier_id": "SUP-ACME-PARTS",
+      "role": "primary",
+      "unit_cost": 4.25,
+      "currency": "USD",
+      "lead_time_days": 7,
+      "moq": 100,
+      "available": true
+    },
+    {
+      "id": "REL-WIDGET-NORDIC",
+      "sku_id": "SKU-WIDGET-100",
+      "supplier_id": "SUP-NORDIC-SUPPLY",
+      "role": "secondary",
+      "unit_cost": 4.55,
+      "currency": "USD",
+      "lead_time_days": 10,
+      "moq": 80,
+      "available": true
+    },
+    {
+      "id": "REL-BEARING-ACME",
+      "sku_id": "SKU-BEARING-220",
+      "supplier_id": "SUP-ACME-PARTS",
+      "role": "primary",
+      "unit_cost": 28.50,
+      "currency": "USD",
+      "lead_time_days": 14,
+      "moq": 20,
+      "available": false,
+      "issue": "delayed_shipment"
+    },
+    {
+      "id": "REL-BEARING-PACIFIC",
+      "sku_id": "SKU-BEARING-220",
+      "supplier_id": "SUP-PACIFIC-COMP",
+      "role": "secondary",
+      "unit_cost": 29.75,
+      "currency": "USD",
+      "lead_time_days": 9,
+      "moq": 15,
+      "available": true
+    },
+    {
+      "id": "REL-SEAL-NORDIC",
+      "sku_id": "SKU-SEAL-Kit-A",
+      "supplier_id": "SUP-NORDIC-SUPPLY",
+      "role": "primary",
+      "unit_cost": 12.00,
+      "currency": "USD",
+      "lead_time_days": 5,
+      "moq": 25,
+      "available": true
+    },
+    {
+      "id": "REL-MOTOR-PACIFIC",
+      "sku_id": "SKU-MOTOR-3HP",
+      "supplier_id": "SUP-PACIFIC-COMP",
+      "role": "primary",
+      "unit_cost": 185.00,
+      "currency": "USD",
+      "lead_time_days": 21,
+      "moq": 2,
+      "available": true
+    },
+    {
+      "id": "REL-MOTOR-RAPID",
+      "sku_id": "SKU-MOTOR-3HP",
+      "supplier_id": "SUP-RAPID-SOURCE",
+      "role": "secondary",
+      "unit_cost": 198.00,
+      "currency": "USD",
+      "lead_time_days": 7,
+      "moq": 1,
+      "available": true
+    },
+    {
+      "id": "REL-BELT-ACME",
+      "sku_id": "SKU-BELT-V45",
+      "supplier_id": "SUP-ACME-PARTS",
+      "role": "primary",
+      "unit_cost": 6.80,
+      "currency": "USD",
+      "lead_time_days": 4,
+      "moq": 50,
+      "available": true
+    },
+    {
+      "id": "REL-FILTER-RAPID",
+      "sku_id": "SKU-FILTER-HEPA",
+      "supplier_id": "SUP-RAPID-SOURCE",
+      "role": "primary",
+      "unit_cost": 22.40,
+      "currency": "USD",
+      "lead_time_days": 6,
+      "moq": 20,
+      "available": true
+    },
+    {
+      "id": "REL-GASKET-ACME",
+      "sku_id": "SKU-GASKET-R12",
+      "supplier_id": "SUP-ACME-PARTS",
+      "role": "primary",
+      "unit_cost": 1.15,
+      "currency": "USD",
+      "lead_time_days": 3,
+      "moq": 200,
+      "available": false,
+      "issue": "stockout"
+    },
+    {
+      "id": "REL-GASKET-BUDGET",
+      "sku_id": "SKU-GASKET-R12",
+      "supplier_id": "SUP-BUDGET-BOLTS",
+      "role": "secondary",
+      "unit_cost": 0.95,
+      "currency": "USD",
+      "lead_time_days": 5,
+      "moq": 500,
+      "available": true
+    },
+    {
+      "id": "REL-GASKET-NORDIC",
+      "sku_id": "SKU-GASKET-R12",
+      "supplier_id": "SUP-NORDIC-SUPPLY",
+      "role": "secondary",
+      "unit_cost": 1.35,
+      "currency": "USD",
+      "lead_time_days": 8,
+      "moq": 100,
+      "available": true
+    },
+    {
+      "id": "REL-COUPLING-PACIFIC",
+      "sku_id": "SKU-COUPLING-FLEX",
+      "supplier_id": "SUP-PACIFIC-COMP",
+      "role": "primary",
+      "unit_cost": 45.00,
+      "currency": "USD",
+      "lead_time_days": 12,
+      "moq": 5,
+      "available": true
+    }
+  ],
+  "substitutes": [
+    {
+      "id": "SUB-WIDGET-ALT",
+      "sku_id": "SKU-WIDGET-100",
+      "substitute_sku_id": "SKU-BELT-V45",
+      "approved": false,
+      "rationale": "Different category — not a functional substitute",
+      "edge_id": "REL-SUB-WIDGET-BELT"
+    },
+    {
+      "id": "SUB-BEARING-ALT",
+      "sku_id": "SKU-BEARING-220",
+      "substitute_sku_id": "SKU-BEARING-220",
+      "approved": true,
+      "rationale": "Same SKU from alternate approved supplier (Pacific) when Acme delayed",
+      "edge_id": "REL-SUB-BEARING-PACIFIC",
+      "alternate_supplier_id": "SUP-PACIFIC-COMP"
+    },
+    {
+      "id": "SUB-GASKET-ALT",
+      "sku_id": "SKU-GASKET-R12",
+      "substitute_sku_id": "SKU-GASKET-R12",
+      "approved": true,
+      "rationale": "Approved alternate supplier Nordic when Acme stockout",
+      "edge_id": "REL-SUB-GASKET-NORDIC",
+      "alternate_supplier_id": "SUP-NORDIC-SUPPLY"
+    },
+    {
+      "id": "SUB-MOTOR-ALT",
+      "sku_id": "SKU-MOTOR-3HP",
+      "substitute_sku_id": "SKU-MOTOR-3HP",
+      "approved": true,
+      "rationale": "RapidSource express fulfillment for urgent motor restock",
+      "edge_id": "REL-SUB-MOTOR-RAPID",
+      "alternate_supplier_id": "SUP-RAPID-SOURCE"
+    },
+    {
+      "id": "SUB-GASKET-UNAPPROVED",
+      "sku_id": "SKU-GASKET-R12",
+      "substitute_sku_id": "SKU-SEAL-Kit-A",
+      "approved": false,
+      "rationale": "Seal kit is not an approved gasket substitute",
+      "edge_id": "REL-SUB-GASKET-SEAL-UNAPPROVED"
+    }
+  ],
+  "decisions": [
+    {
+      "id": "DEC-2024-001",
+      "sku_id": "SKU-FILTER-HEPA",
+      "supplier_id": "SUP-RAPID-SOURCE",
+      "relationship_id": "REL-FILTER-RAPID",
+      "quantity": 60,
+      "unit_cost": 22.40,
+      "rationale": "Routine restock below reorder point; primary supplier available",
+      "approver": "Jane Ops",
+      "status": "executed",
+      "created_at": "2024-11-02T14:30:00Z"
+    },
+    {
+      "id": "DEC-2024-002",
+      "sku_id": "SKU-MOTOR-3HP",
+      "supplier_id": "SUP-RAPID-SOURCE",
+      "relationship_id": "REL-MOTOR-RAPID",
+      "quantity": 10,
+      "unit_cost": 198.00,
+      "rationale": "Urgent lead-time preference over lower Pacific unit cost",
+      "approver": "Carlos Supply",
+      "status": "executed",
+      "created_at": "2024-11-18T09:15:00Z"
+    }
+  ]
+}
