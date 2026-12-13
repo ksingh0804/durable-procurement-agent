@@ -1,4 +1,4 @@
-"""Swappable infrastructure adapters (Diagrid, Nasiko, 1Password, Vendor)."""
+"""Swappable infrastructure adapters (Diagrid, Nasiko, 1Password, Notifications, Vendor)."""
 
 from procurement_agent.adapters.diagrid import (
     DurableWorkflowAdapter,
@@ -9,6 +9,14 @@ from procurement_agent.adapters.nasiko import (
     LiveNasikoAdapter,
     LocalNasikoAdapter,
     TracerAdapter,
+)
+from procurement_agent.adapters.notifications import (
+    EmailNotificationAdapter,
+    LocalNotificationAdapter,
+    NotificationAdapter,
+    NotificationEvent,
+    SlackNotificationAdapter,
+    WebhookNotificationAdapter,
 )
 from procurement_agent.adapters.onepassword import (
     LiveOnePasswordAdapter,
@@ -24,6 +32,12 @@ __all__ = [
     "TracerAdapter",
     "LocalNasikoAdapter",
     "LiveNasikoAdapter",
+    "NotificationAdapter",
+    "NotificationEvent",
+    "LocalNotificationAdapter",
+    "WebhookNotificationAdapter",
+    "SlackNotificationAdapter",
+    "EmailNotificationAdapter",
     "SecretProviderAdapter",
     "LocalOnePasswordAdapter",
     "LiveOnePasswordAdapter",

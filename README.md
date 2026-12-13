@@ -1,6 +1,6 @@
 # Durable Procurement & Restock Agent
 
-**Phase 2** — a production-minded Python 3.11+ multi-agent procurement system that anyone can clone, install, and demo with **zero external services or paid API keys**, plus optional live Diagrid / Nasiko / 1Password adapters, GitHub Actions CI, and a Streamlit Approval & Recovery dashboard.
+**Phase 3** — a production-minded Python 3.11+ multi-agent procurement system that anyone can clone, install, and demo with **zero external services or paid API keys**, plus optional live Diagrid / Nasiko / 1Password adapters, swappable approval notifications (local / webhook / Slack / email), an authenticated HTTP approval callback server for Grok Bot loops, GitHub Actions CI, and a Streamlit Approval & Recovery dashboard.
 
 When a warehouse SKU hits reorder point (or a primary supplier reports stockout / delayed shipment), three agents collaborate to draft a graph-cited purchase order, pause for human approval, then retrieve a **scoped** vendor credential and submit the PO — with durable checkpoints so a mid-run crash resumes without re-executing completed work.
 
@@ -119,9 +119,16 @@ procurement-agent reject <run_id> --reason "Price too high"
 procurement-agent trace <run_id>
 procurement-agent demo-crash-recovery
 
+# Authenticated approval callbacks (Grok Bot / webhooks) — requires APPROVAL_API_TOKEN
+# unless you pass --allow-insecure-dev for local demos only:
+procurement-agent serve-approvals --host 127.0.0.1 --port 8080
+
 # Healthy-stock SKUs terminate as NO_RESTOCK (no PO / no approval pause):
 procurement-agent run --sku SKU-SEAL-Kit-A
 ```
+
+Grok Bot webhook wiring (signature verification + approve/reject callbacks) is documented in
+[`docs/grok-bot-integration.md`](docs/grok-bot-integration.md).
 
 `--crash-after` accepts execution steps only: `detect_low_stock`, `graph_sourcing`, `draft_po`, `execute_po`.  
 `await_approval` is a human pause point and is rejected with a clear validation error.
@@ -185,7 +192,39 @@ procurement-agent trace <run_id>
 pip install -e ".[ui]" && streamlit run src/procurement_agent/ui/dashboard.py
 ```
 
-The dashboard lets you trigger restock runs (with optional `--crash-after` simulation), inspect graph-grounded supplier evidence and PO citations, resume crashed runs from the last Diagrid checkpoint, review Nasiko spans + recovery proof (`0` duplicate steps / tokens), and approve or reject pending POs with a 1Password credential-scope audit panel. Core tests do **not** require Streamlit — helpers in `src/procurement_agent/ui/helpers.py` are pure and pytest-covered.
+The dashboard lets you trigger restock runs (with optional `--crash-after` simulation), inspect graph-grounded supplier evidence and PO citations, resume crashed runs from the last Diagrid checkpoint, review Nasiko spans + recovery proof (`0` duplicate steps / tokens), inspect notification / alert delivery status per run, and approve or reject pending POs with a 1Password credential-scope audit panel (also scans persisted notification payloads for accidental secret leakage). Core tests do **not** require Streamlit — helpers in `src/procurement_agent/ui/helpers.py` are pure and pytest-covered.
+
+---
+
+## Approval notifications & Grok Bot loop (Phase 3)
+
+On `WAITING_APPROVAL`, `COMPLETED`, and `REJECTED`, the orchestrator emits a structured `NotificationEvent` through a swappable adapter:
+
+| `NOTIFICATION_BACKEND` | Behavior | Required env |
+|---|---|---|
+| `local` (default) | Persist JSONL/JSON under `.runs/notifications/` | none |
+| `webhook` | POST JSON to Grok Bot–compatible URL; optional HMAC `X-Procurement-Signature: sha256=<hex>` | `NOTIFICATION_WEBHOOK_URL` (+ optional `NOTIFICATION_WEBHOOK_SECRET`) |
+| `slack` | Concise Block Kit / Markdown Incoming Webhook | `SLACK_WEBHOOK_URL` |
+| `email` | Plain-text SMTP via stdlib `smtplib` | `SMTP_HOST`, `SMTP_FROM`, `SMTP_TO` (+ optional `SMTP_USERNAME` / `SMTP_PASSWORD` / `SMTP_USE_TLS` / `SMTP_PORT`) |
+
+Unrecognized backends and live modes missing required env vars **fail closed** with `AdapterConfigurationError`. Exception paths never echo webhook URLs with embedded tokens, SMTP passwords, or raw HTTP response bodies.
+
+### `serve-approvals` HTTP API
+
+```bash
+export APPROVAL_API_TOKEN=replace-me
+procurement-agent serve-approvals --host 127.0.0.1 --port 8080
+```
+
+| Method | Path | Body | Result |
+|---|---|---|---|
+| `GET` | `/approvals/pending` | — | Runs in `WAITING_APPROVAL` (draft summary, cost, citations; no secrets) |
+| `POST` | `/approvals/{run_id}/approve` | `{"approver": "<name>"}` | Resume durable workflow → scoped `execute_po` → `COMPLETED` |
+| `POST` | `/approvals/{run_id}/reject` | `{"reason": "<reason>", "approver": "<optional>"}` | `REJECTED` (no 1Password / vendor call) |
+
+All endpoints require `Authorization: Bearer <APPROVAL_API_TOKEN>` (constant-time compare). Startup fails closed if the token is unset unless `--allow-insecure-dev` is passed. Errors: `401` auth, `400` bad JSON/fields, `404` unknown run, `409` not waiting for approval.
+
+Full Grok Bot routine (verify signature → call approve/reject): [`docs/grok-bot-integration.md`](docs/grok-bot-integration.md).
 
 ---
 
@@ -200,8 +239,10 @@ Local backends remain the default when env vars are unset — `pytest` and the C
 | Durable workflow | `DIAGRID_BACKEND=local` → SQLite under `.runs/` | `DIAGRID_BACKEND=diagrid` or `live` + `DIAGRID_API_URL` (or `DAPR_HTTP_ENDPOINT`) + `DIAGRID_API_TOKEN` |
 | Tracing | `NASIKO_BACKEND=local` → JSONL under `.traces/` | `NASIKO_BACKEND=nasiko` or `live` + `NASIKO_API_URL` + `NASIKO_API_KEY` |
 | Secrets | `ONEPASSWORD_BACKEND=local` → `data/local_secrets.json` | `ONEPASSWORD_BACKEND=1password` or `live` + `OP_SERVICE_ACCOUNT_TOKEN` (CLI `op read`) and/or `OP_CONNECT_HOST` + `OP_CONNECT_TOKEN` |
+| Notifications | `NOTIFICATION_BACKEND=local` → `.runs/notifications/` | `webhook` / `slack` / `email` (see table above) |
+| Approval API | `procurement-agent serve-approvals` | `APPROVAL_API_TOKEN` (required unless `--allow-insecure-dev`) |
 
-Live adapters **fail closed** with clear `AdapterConfigurationError` messages when required env vars (or the `op` CLI) are missing. The 1Password live adapter enforces the same `execute_po` + approved-PO `CredentialScopeError` boundary *before* calling `op` or Connect — zero secret leakage into checkpoints or traces.
+Live adapters **fail closed** with clear `AdapterConfigurationError` messages when required env vars (or the `op` CLI) are missing. The 1Password live adapter enforces the same `execute_po` + approved-PO `CredentialScopeError` boundary *before* calling `op` or Connect — zero secret leakage into checkpoints, traces, or notification events.
 
 All knobs are documented in `.env.example`.
 
@@ -215,17 +256,20 @@ GitHub Actions (`.github/workflows/ci.yml`) runs on pushes and PRs to `main`: `r
 
 ```
 src/procurement_agent/
-  adapters/          # Diagrid, Nasiko, 1Password, VendorClient (local + live)
+  adapters/          # Diagrid, Nasiko, 1Password, Notifications, VendorClient
   crew/              # Inventory Analyst, Sourcing Agent, PO Drafter
   graph/             # GraphStore + Local / Neo4j adapters
   ui/                # Streamlit dashboard + pure helpers
+  approval_server.py # Authenticated HTTP approval callbacks (stdlib)
   cli.py             # procurement-agent console script
   orchestrator.py    # Durable 5-step workflow
   models.py          # Pydantic models (PurchaseOrderDraft, TraceSpan, …)
 data/
   seed_graph.json    # 8 SKUs, suppliers, MOQs, substitutes, prior decisions
   local_secrets.json # File-backed op:// references for local demos
-tests/               # Graph, PO, crash/resume, HITL, live adapters, UI helpers
+docs/
+  grok-bot-integration.md  # Webhook signature + approve/reject loop
+tests/               # Graph, PO, crash/resume, HITL, notifications, approval server, UI
 .github/workflows/   # CI: ruff + pytest + crash-recovery smoke
 ```
 

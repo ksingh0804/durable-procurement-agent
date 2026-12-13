@@ -8,6 +8,7 @@ import pytest
 
 from procurement_agent.adapters.diagrid import LocalDiagridAdapter
 from procurement_agent.adapters.nasiko import LocalNasikoAdapter
+from procurement_agent.adapters.notifications import LocalNotificationAdapter
 from procurement_agent.adapters.onepassword import LocalOnePasswordAdapter
 from procurement_agent.adapters.vendor import VendorClient
 from procurement_agent.config import Settings
@@ -57,6 +58,7 @@ def tmp_services(tmp_path: Path, seed_path: Path) -> AppServices:
         DIAGRID_BACKEND="local",
         NASIKO_BACKEND="local",
         ONEPASSWORD_BACKEND="local",
+        NOTIFICATION_BACKEND="local",
         PROCUREMENT_STATE_DIR=state_dir,
         PROCUREMENT_TRACE_DIR=trace_dir,
         PROCUREMENT_SEED_GRAPH=seed_path,
@@ -71,6 +73,7 @@ def tmp_services(tmp_path: Path, seed_path: Path) -> AppServices:
         secrets=secrets,
         vendor=vendor,
         crew=LocalCrewRunner(),
+        notifications=LocalNotificationAdapter(state_dir=state_dir),
     )
 
 

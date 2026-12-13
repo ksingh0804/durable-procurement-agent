@@ -25,6 +25,7 @@ class Settings(BaseSettings):
     diagrid_backend: str = Field(default="local", alias="DIAGRID_BACKEND")
     nasiko_backend: str = Field(default="local", alias="NASIKO_BACKEND")
     onepassword_backend: str = Field(default="local", alias="ONEPASSWORD_BACKEND")
+    notification_backend: str = Field(default="local", alias="NOTIFICATION_BACKEND")
 
     state_dir: Path = Field(default=Path(".runs"), alias="PROCUREMENT_STATE_DIR")
     trace_dir: Path = Field(default=Path(".traces"), alias="PROCUREMENT_TRACE_DIR")
@@ -70,6 +71,27 @@ class Settings(BaseSettings):
     op_connect_host: str | None = Field(default=None, alias="OP_CONNECT_HOST")
     op_connect_token: str | None = Field(default=None, alias="OP_CONNECT_TOKEN")
 
+    # Notifications (Phase 3)
+    notification_webhook_url: str | None = Field(
+        default=None, alias="NOTIFICATION_WEBHOOK_URL"
+    )
+    notification_webhook_secret: str | None = Field(
+        default=None, alias="NOTIFICATION_WEBHOOK_SECRET"
+    )
+    slack_webhook_url: str | None = Field(default=None, alias="SLACK_WEBHOOK_URL")
+    smtp_host: str | None = Field(default=None, alias="SMTP_HOST")
+    smtp_port: int = Field(default=587, alias="SMTP_PORT")
+    smtp_from: str | None = Field(default=None, alias="SMTP_FROM")
+    smtp_to: str | None = Field(default=None, alias="SMTP_TO")
+    smtp_username: str | None = Field(default=None, alias="SMTP_USERNAME")
+    smtp_password: str | None = Field(default=None, alias="SMTP_PASSWORD")
+    smtp_use_tls: bool = Field(default=True, alias="SMTP_USE_TLS")
+
+    # Approval HTTP callback server (Phase 3)
+    approval_api_token: str | None = Field(default=None, alias="APPROVAL_API_TOKEN")
+    approval_host: str = Field(default="127.0.0.1", alias="APPROVAL_HOST")
+    approval_port: int = Field(default=8080, alias="APPROVAL_PORT")
+
     demo_sku: str = Field(default="SKU-WIDGET-100", alias="DEMO_SKU")
     demo_approver: str = Field(default="Ops Manager", alias="DEMO_APPROVER")
 
@@ -98,6 +120,34 @@ NASIKO_BACKENDS_LOCAL = frozenset({"local"})
 NASIKO_BACKENDS_LIVE = frozenset({"nasiko", "live"})
 ONEPASSWORD_BACKENDS_LOCAL = frozenset({"local"})
 ONEPASSWORD_BACKENDS_LIVE = frozenset({"1password", "onepassword", "live"})
+NOTIFICATION_BACKENDS_LOCAL = frozenset({"local"})
+NOTIFICATION_BACKENDS_LIVE = frozenset({"webhook", "slack", "email"})
+NOTIFICATION_BACKENDS_ALLOWED = NOTIFICATION_BACKENDS_LOCAL | NOTIFICATION_BACKENDS_LIVE
+
+
+def resolve_notification_backend(value: str | None) -> str:
+    """Validate ``NOTIFICATION_BACKEND`` and return the normalized backend name.
+
+    Allowed: ``local``, ``webhook``, ``slack``, ``email``. Unrecognized values
+    fail closed with :class:`AdapterConfigurationError`.
+    """
+    from procurement_agent.exceptions import AdapterConfigurationError
+
+    normalized = (value or "local").strip().lower() or "local"
+    if normalized not in NOTIFICATION_BACKENDS_ALLOWED:
+        raise AdapterConfigurationError(
+            f"Unrecognized NOTIFICATION_BACKEND={value!r}. "
+            f"Allowed values: {sorted(NOTIFICATION_BACKENDS_ALLOWED)}. "
+            "Refusing to silently fall back to local adapters."
+        )
+    # Also exercise the shared local/live validator used by other backends.
+    resolve_backend_mode(
+        normalized,
+        name="NOTIFICATION_BACKEND",
+        local_values=NOTIFICATION_BACKENDS_LOCAL,
+        live_values=NOTIFICATION_BACKENDS_LIVE,
+    )
+    return normalized
 
 
 def is_live_backend(value: str, *, aliases: set[str]) -> bool:

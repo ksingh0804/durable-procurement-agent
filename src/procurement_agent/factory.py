@@ -1,4 +1,4 @@
-"""Compose local-first adapters from settings (swappable for Phase 2 live backends)."""
+"""Compose local-first adapters from settings (swappable for Phase 2/3 backends)."""
 
 from __future__ import annotations
 
@@ -7,6 +7,13 @@ from pathlib import Path
 
 from procurement_agent.adapters.diagrid import LiveDiagridAdapter, LocalDiagridAdapter
 from procurement_agent.adapters.nasiko import LiveNasikoAdapter, LocalNasikoAdapter
+from procurement_agent.adapters.notifications import (
+    EmailNotificationAdapter,
+    LocalNotificationAdapter,
+    NotificationAdapter,
+    SlackNotificationAdapter,
+    WebhookNotificationAdapter,
+)
 from procurement_agent.adapters.onepassword import (
     LiveOnePasswordAdapter,
     LocalOnePasswordAdapter,
@@ -26,6 +33,7 @@ from procurement_agent.config import (
     Settings,
     get_settings,
     resolve_backend_mode,
+    resolve_notification_backend,
 )
 from procurement_agent.crew.crewai_runner import CrewAIRunner
 from procurement_agent.crew.local_llm import LocalCrewRunner
@@ -43,6 +51,7 @@ class AppServices:
     secrets: LocalOnePasswordAdapter | LiveOnePasswordAdapter
     vendor: VendorClient
     crew: LocalCrewRunner | CrewAIRunner
+    notifications: NotificationAdapter
 
 
 def build_services(
@@ -157,6 +166,32 @@ def build_services(
     else:
         crew = LocalCrewRunner()
 
+    notif_backend = resolve_notification_backend(cfg.notification_backend)
+    if notif_backend == "webhook":
+        notifications: NotificationAdapter = WebhookNotificationAdapter(
+            webhook_url=cfg.notification_webhook_url,
+            webhook_secret=cfg.notification_webhook_secret,
+            state_dir=cfg.state_dir,
+        )
+    elif notif_backend == "slack":
+        notifications = SlackNotificationAdapter(
+            webhook_url=cfg.slack_webhook_url,
+            state_dir=cfg.state_dir,
+        )
+    elif notif_backend == "email":
+        notifications = EmailNotificationAdapter(
+            smtp_host=cfg.smtp_host,
+            smtp_port=cfg.smtp_port,
+            smtp_from=cfg.smtp_from,
+            smtp_to=cfg.smtp_to,
+            smtp_username=cfg.smtp_username,
+            smtp_password=cfg.smtp_password,
+            smtp_use_tls=cfg.smtp_use_tls,
+            state_dir=cfg.state_dir,
+        )
+    else:
+        notifications = LocalNotificationAdapter(state_dir=cfg.state_dir)
+
     return AppServices(
         settings=cfg,
         graph=graph,
@@ -165,4 +200,5 @@ def build_services(
         secrets=secrets,
         vendor=vendor,
         crew=crew,
+        notifications=notifications,
     )

@@ -18,6 +18,7 @@ from procurement_agent.ui.helpers import (
     format_recovery_proof,
     format_span_rows,
     format_supplier_evidence,
+    list_notification_events,
     list_run_choices,
     list_sku_choices,
     reject_run,
@@ -63,8 +64,9 @@ def main() -> None:
     st.title("Durable Procurement — Approval & Recovery")
     st.caption(
         "Trigger restock runs, inspect graph-grounded supplier evidence, resume from "
-        "Diagrid checkpoints, review Nasiko recovery proof, and approve or reject POs "
-        "with a 1Password scope audit. Local-first by default — no API keys required."
+        "Diagrid checkpoints, review Nasiko recovery proof, approve or reject POs with a "
+        "1Password scope audit, and inspect notification / alert delivery status. "
+        "Local-first by default — no API keys required."
     )
 
     orch = _get_orch()
@@ -249,6 +251,14 @@ def main() -> None:
         }
     )
 
+    # --- Notifications / alert delivery --------------------------------
+    st.markdown("### Notification Events & Alert Delivery")
+    notif_rows = list_notification_events(orch, active_run_id)
+    if notif_rows:
+        st.dataframe(notif_rows, use_container_width=True, hide_index=True)
+    else:
+        st.write("No notification events recorded for this run yet.")
+
     # --- Credential audit ----------------------------------------------
     st.markdown("### 1Password Credential Scope Audit")
     audit = build_credential_audit(orch, state)
@@ -256,7 +266,7 @@ def main() -> None:
         f"**Enforced scope:** `{audit['enforced_scope']}` only after approval  \n"
         f"**op:// reference:** `{audit.get('op_reference') or '— (no draft yet)'}`  \n"
         f"**Redacted confirmation:** `{audit.get('redacted_confirmation') or 'n/a'}`  \n"
-        f"**Zero secret leakage into checkpoints/traces:** "
+        f"**Zero secret leakage into checkpoints/traces/notifications:** "
         f"{'yes' if audit['zero_secret_leakage'] else 'NO'}"
     )
     st.caption(audit["scope_rule"])
