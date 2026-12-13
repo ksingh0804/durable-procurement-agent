@@ -15,7 +15,7 @@ from procurement_agent.exceptions import (
     ProcurementError,
     SimulatedCrashError,
 )
-from procurement_agent.models import RunStatus, SpanStatus
+from procurement_agent.models import CRASHABLE_STEPS, RunStatus, SpanStatus
 from procurement_agent.orchestrator import ProcurementOrchestrator
 
 app = typer.Typer(
@@ -46,6 +46,13 @@ def _print_state(state) -> None:
         table.add_row("Citations", ", ".join(state.draft.citations[:6]) + ("…" if len(state.draft.citations) > 6 else ""))
     if state.receipt:
         table.add_row("Confirmation", state.receipt.confirmation_id)
+    if state.assessment and state.status == RunStatus.NO_RESTOCK:
+        table.add_row(
+            "Assessment",
+            f"needs_restock={state.assessment.needs_restock}, "
+            f"recommended_qty={state.assessment.recommended_qty}, "
+            f"reason={state.assessment.trigger_reason}",
+        )
     if state.rejection_reason:
         table.add_row("Rejection", state.rejection_reason)
     if state.error:
@@ -59,7 +66,11 @@ def run_cmd(
     crash_after: Optional[str] = typer.Option(
         None,
         "--crash-after",
-        help="Simulate crash after this step (e.g. graph_sourcing)",
+        help=(
+            "Simulate crash after this step. Crashable: "
+            + ", ".join(s.value for s in CRASHABLE_STEPS)
+            + " (not await_approval)"
+        ),
     ),
 ) -> None:
     """Start a new durable procurement run."""
@@ -81,7 +92,16 @@ def run_cmd(
         raise typer.Exit(code=1) from exc
 
     _print_state(state)
-    if state.status == RunStatus.WAITING_APPROVAL:
+    if state.status == RunStatus.NO_RESTOCK:
+        console.print(
+            Panel(
+                f"SKU [cyan]{state.sku_id}[/] is within policy — "
+                f"[green]no restock required[/].\n"
+                f"Sourcing, PO draft, and approval were skipped.",
+                title="NO_RESTOCK",
+            )
+        )
+    elif state.status == RunStatus.WAITING_APPROVAL:
         console.print(
             f"\nPaused for approval. Next:\n"
             f"  [green]procurement-agent approve {state.run_id} --approver \"Ops Manager\"[/]"
@@ -167,6 +187,7 @@ def trace_cmd(run_id: str = typer.Argument(...)) -> None:
             SpanStatus.CRASHED: "red",
             SpanStatus.PAUSED: "yellow",
             SpanStatus.REJECTED: "magenta",
+            SpanStatus.NO_RESTOCK: "blue",
         }.get(span.status, "")
         table.add_row(
             span.step_name,

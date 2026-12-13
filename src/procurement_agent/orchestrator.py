@@ -13,6 +13,7 @@ from procurement_agent.exceptions import (
 )
 from procurement_agent.factory import AppServices, build_services
 from procurement_agent.models import (
+    CRASHABLE_STEPS,
     DecisionRecord,
     RecoverySummary,
     RunStatus,
@@ -47,7 +48,8 @@ class ProcurementOrchestrator:
 
     def resume(self, run_id: str) -> WorkflowState:
         state = self.svc.workflow.get_run(run_id)
-        if state.status == RunStatus.COMPLETED:
+        if state.status in {RunStatus.COMPLETED, RunStatus.NO_RESTOCK}:
+            # Terminal states are idempotent on resume.
             return state
         if state.status == RunStatus.REJECTED:
             raise WorkflowStateError(f"Run {run_id} was rejected and cannot be resumed.")
@@ -75,6 +77,11 @@ class ProcurementOrchestrator:
 
     def approve(self, run_id: str, approver: str) -> WorkflowState:
         state = self.svc.workflow.get_run(run_id)
+        if state.status == RunStatus.NO_RESTOCK:
+            raise WorkflowStateError(
+                f"Run {run_id} ended as NO_RESTOCK — nothing to approve "
+                f"(SKU {state.sku_id} did not need restocking)."
+            )
         if state.status != RunStatus.WAITING_APPROVAL:
             raise WorkflowStateError(
                 f"Run {run_id} is not waiting for approval (status={state.status.value})."
@@ -115,6 +122,11 @@ class ProcurementOrchestrator:
 
     def reject(self, run_id: str, reason: str) -> WorkflowState:
         state = self.svc.workflow.get_run(run_id)
+        if state.status == RunStatus.NO_RESTOCK:
+            raise WorkflowStateError(
+                f"Run {run_id} ended as NO_RESTOCK — nothing to reject "
+                f"(SKU {state.sku_id} did not need restocking)."
+            )
         if state.status not in {RunStatus.WAITING_APPROVAL, RunStatus.RUNNING}:
             raise WorkflowStateError(
                 f"Run {run_id} cannot be rejected in status {state.status.value}."
@@ -205,8 +217,47 @@ class ProcurementOrchestrator:
                 )
                 raise SimulatedCrashError(step=step_name, run_id=state.run_id)
 
+            # Healthy-stock short-circuit: no sourcing, PO, or approval pause.
+            if (
+                step == WorkflowStep.DETECT_LOW_STOCK
+                and state.assessment is not None
+                and (
+                    not state.assessment.needs_restock
+                    or state.assessment.recommended_qty <= 0
+                )
+            ):
+                return self._finalize_no_restock(state)
+
         state.status = RunStatus.COMPLETED
         state = self.svc.workflow.save_run(state)
+        return state
+
+    def _finalize_no_restock(self, state: WorkflowState) -> WorkflowState:
+        assessment = state.assessment
+        reason = assessment.trigger_reason if assessment else "within_policy"
+        output = {
+            "terminal_status": RunStatus.NO_RESTOCK.value,
+            "sku_id": state.sku_id,
+            "needs_restock": False,
+            "recommended_qty": assessment.recommended_qty if assessment else 0,
+            "trigger_reason": reason,
+            "message": f"SKU {state.sku_id} does not need restocking ({reason}).",
+        }
+        state.status = RunStatus.NO_RESTOCK
+        state.current_step = WorkflowStep.DETECT_LOW_STOCK.value
+        state.step_outputs["no_restock"] = output
+        state = self.svc.workflow.save_run(state)
+        self.svc.tracer.record_span(
+            TraceSpan(
+                run_id=state.run_id,
+                step_name="no_restock",
+                status=SpanStatus.NO_RESTOCK,
+                message=output["message"],
+                tokens_used=0,
+                tool_calls=[],
+                metadata=output,
+            )
+        )
         return state
 
     def _pause_for_approval(self, state: WorkflowState) -> WorkflowState:
@@ -234,9 +285,6 @@ class ProcurementOrchestrator:
             assessment, tokens, tool_calls = self.svc.crew.run_inventory(
                 self.svc.graph, state.sku_id
             )
-            if not assessment.needs_restock:
-                # Still checkpoint; downstream will draft minimal/zero — for demo SKUs we expect restock.
-                pass
             state.assessment = assessment
             output = assessment.model_dump(mode="json")
 
@@ -334,11 +382,19 @@ class ProcurementOrchestrator:
 
     @staticmethod
     def _validate_step_name(step: str) -> None:
-        valid = {s.value for s in WorkflowStep}
-        if step not in valid:
+        crashable = {s.value for s in CRASHABLE_STEPS}
+        all_steps = {s.value for s in WorkflowStep}
+        if step in crashable:
+            return
+        if step == WorkflowStep.AWAIT_APPROVAL.value or step in all_steps:
             raise WorkflowStateError(
-                f"Invalid crash_after step {step!r}. Valid: {sorted(valid)}"
+                f"Invalid crash_after step {step!r}: await_approval is a human pause "
+                f"point and cannot be used with --crash-after. "
+                f"Crashable steps: {sorted(crashable)}"
             )
+        raise WorkflowStateError(
+            f"Invalid crash_after step {step!r}. Crashable steps: {sorted(crashable)}"
+        )
 
     # --------------------------------------------------------------- demo
     def demo_crash_recovery(

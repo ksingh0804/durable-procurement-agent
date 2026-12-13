@@ -29,6 +29,14 @@ WORKFLOW_STEPS: tuple[WorkflowStep, ...] = (
     WorkflowStep.EXECUTE_PO,
 )
 
+# Steps that can be used with --crash-after (await_approval is a pause, not crashable).
+CRASHABLE_STEPS: tuple[WorkflowStep, ...] = (
+    WorkflowStep.DETECT_LOW_STOCK,
+    WorkflowStep.GRAPH_SOURCING,
+    WorkflowStep.DRAFT_PO,
+    WorkflowStep.EXECUTE_PO,
+)
+
 
 class RunStatus(str, Enum):
     PENDING = "PENDING"
@@ -39,6 +47,7 @@ class RunStatus(str, Enum):
     COMPLETED = "COMPLETED"
     CRASHED = "CRASHED"
     FAILED = "FAILED"
+    NO_RESTOCK = "NO_RESTOCK"
 
 
 class SpanStatus(str, Enum):
@@ -48,6 +57,7 @@ class SpanStatus(str, Enum):
     PAUSED = "paused"
     REJECTED = "rejected"
     STARTED = "started"
+    NO_RESTOCK = "no_restock"
 
 
 class SKURecord(BaseModel):

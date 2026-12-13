@@ -4,7 +4,7 @@ from __future__ import annotations
 
 from uuid import uuid4
 
-from procurement_agent.exceptions import GraphLookupError
+from procurement_agent.exceptions import GraphLookupError, WorkflowStateError
 from procurement_agent.graph.store import GraphStore
 from procurement_agent.models import (
     InventoryAssessment,
@@ -213,9 +213,14 @@ class PODrafter:
     ) -> tuple[PurchaseOrderDraft, int]:
         sku = graph.get_sku(assessment.sku_id)
         selected = sourcing.selected
+        # MOQ floor applies only when restock is actually needed.
+        if not assessment.needs_restock or assessment.recommended_qty <= 0:
+            raise WorkflowStateError(
+                f"Cannot draft PO for {assessment.sku_id}: needs_restock="
+                f"{assessment.needs_restock}, recommended_qty={assessment.recommended_qty}. "
+                "Healthy-stock SKUs must terminate as NO_RESTOCK without a PO."
+            )
         quantity = max(assessment.recommended_qty, selected.moq)
-        if quantity <= 0:
-            quantity = selected.moq
 
         citations = list(
             dict.fromkeys(

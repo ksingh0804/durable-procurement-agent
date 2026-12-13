@@ -88,6 +88,10 @@ flowchart TB
 Requires **Python 3.11+**.
 
 ```bash
+# Create and activate a virtual environment (recommended)
+python3 -m venv .venv
+source .venv/bin/activate          # Windows: .venv\Scripts\activate
+
 # Install (editable) with test extras
 pip install -e ".[dev]"
 
@@ -106,11 +110,18 @@ Optional: copy `.env.example` → `.env` (defaults are already local-first).
 procurement-agent run --sku SKU-WIDGET-100
 procurement-agent run --sku SKU-BEARING-220 --crash-after graph_sourcing
 procurement-agent resume <run_id>
+# Human approval requires an explicit --approver name:
 procurement-agent approve <run_id> --approver "Ops Manager"
 procurement-agent reject <run_id> --reason "Price too high"
 procurement-agent trace <run_id>
 procurement-agent demo-crash-recovery
+
+# Healthy-stock SKUs terminate as NO_RESTOCK (no PO / no approval pause):
+procurement-agent run --sku SKU-SEAL-Kit-A
 ```
+
+`--crash-after` accepts execution steps only: `detect_low_stock`, `graph_sourcing`, `draft_po`, `execute_po`.  
+`await_approval` is a human pause point and is rejected with a clear validation error.
 
 ---
 
@@ -205,6 +216,7 @@ tests/               # Graph, PO citations, crash/resume, HITL, scoped secrets
 | `SKU-BEARING-220` | Primary Acme **delayed shipment** → approved Pacific substitute |
 | `SKU-GASKET-R12` | Primary Acme **stockout** → approved Nordic substitute (Budget path exists but unapproved alternate SKU is rejected by policy) |
 | `SKU-MOTOR-3HP` | Low stock with RapidSource express secondary option |
+| `SKU-SEAL-Kit-A` / `SKU-BELT-V45` / `SKU-COUPLING-FLEX` | Healthy stock → terminal `NO_RESTOCK` (no PO / no approval) |
 
 ---
 
